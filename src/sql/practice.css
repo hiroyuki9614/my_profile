@@ -1,0 +1,140 @@
+.practice {
+  max-width: 1160px;
+  margin: auto;
+  padding: 32px 4% 64px;
+  color: #183342;
+  font:
+    15px/1.65 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.practice :is(h1, h2, label, summary) {
+  font-weight: 700;
+}
+.practice h1 {
+  font-size: clamp(26px, 4vw, 38px);
+  letter-spacing: 0.04em;
+}
+.practice h2 {
+  font-size: 17px;
+  margin: 4px 0;
+}
+.practice small {
+  color: #356661;
+  font-weight: 600;
+  font-size: 13px;
+}
+.practice p {
+  margin: 8px 0 14px;
+}
+.practice .bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.practice .gridSql {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 18px;
+}
+.practice section {
+  padding: 18px;
+  margin-top: 16px;
+  background: white;
+  border: 1px solid #dce5e7;
+  border-radius: 14px;
+}
+.practice :is(select, button) {
+  background: #f2f8f7;
+  border: 1px solid #bed5d3;
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  min-height: 42px;
+  font-weight: 600;
+}
+.practice button:hover {
+  background: #d6ebe8;
+}
+.practice #run {
+  background: #066c61;
+  color: white;
+  padding-inline: 26px;
+}
+.practice button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.practice textarea {
+  display: block;
+  width: 100%;
+  height: 155px;
+  resize: vertical;
+  background: #112a38;
+  color: #e1faf4;
+  font: 16px/1.6 monospace;
+  padding: 16px;
+  margin: 12px 0;
+  border-radius: 8px;
+}
+.practice details {
+  margin: 12px 0;
+  border-top: 1px solid #e4ebed;
+  padding-top: 10px;
+}
+.practice summary {
+  cursor: pointer;
+}
+.practice pre {
+  white-space: pre-wrap;
+  font-size: 13px;
+  margin: 10px 0;
+  padding: 8px;
+  background: #f3f7f9;
+  max-height: 250px;
+  overflow: auto;
+}
+.practice .tableWrap {
+  overflow: auto;
+  max-height: 350px;
+  margin-top: 8px;
+}
+.practice table {
+  width: 100%;
+  white-space: nowrap;
+  font: 14px monospace;
+  text-align: left;
+}
+.practice :is(td, th) {
+  padding: 9px;
+  border-bottom: 1px solid #e2ebee;
+}
+.practice th {
+  background: #e8f4f2;
+  position: sticky;
+  top: 0;
+}
+.practice [role="alert"] {
+  color: #ac3028;
+}
+.practice a {
+  text-decoration: underline;
+}
+@media (max-width: 760px) {
+  .practice .gridSql {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .practice section {
+    padding: 12px;
+  }
+  .practice .bar {
+    justify-content: flex-start;
+  }
+  .practice #counts .bar {
+    justify-content: space-between;
+  }
+}

@@ -146,4 +146,7 @@ const normalizedRootPath = normalizePath(pageInfo.root || '/');
 			transform: scale(1);
 		}
 	}
+	@media (max-width: 520px) {
+		.header-nav__item .header-nav__link, .header-nav__item.current .header-nav__link { padding-inline: 4px; font-size: 14px; }
+	}
 </style>

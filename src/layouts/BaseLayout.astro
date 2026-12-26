@@ -9,6 +9,7 @@ import { getAbsoluteUrl } from '@/utils/getAbsoluteUrl';
 type OpenGraphType = 'website' | 'article';
 
 interface Props {
+	analytics?: boolean;
 	title?: string;
 	description?: string;
 	type?: OpenGraphType;
@@ -39,7 +40,8 @@ const documentTitle = title ? `${title} | hiroyuki9614` : 'hiroyuki9614';
 		<title>{documentTitle}</title>
 		<meta name='description' content={description} />
 
-		<script async src='https://www.googletagmanager.com/gtag/js?id=G-BKZPXWVEQW'></script>
+		{Astro.props.analytics !== false && <>
+		<script is:inline async src='https://www.googletagmanager.com/gtag/js?id=G-BKZPXWVEQW'></script>
 		<script is:inline>
 			window.dataLayer = window.dataLayer || [];
 			function gtag() {
@@ -48,6 +50,7 @@ const documentTitle = title ? `${title} | hiroyuki9614` : 'hiroyuki9614';
 			gtag('js', new Date());
 			gtag('config', 'G-BKZPXWVEQW');
 		</script>
+		</>}
 	</head>
 
 	<body>
