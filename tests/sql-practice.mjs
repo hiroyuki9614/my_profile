@@ -4,11 +4,27 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const base = process.env.BASE_URL || "http://127.0.0.1:4321";
+const runId = new Date().toISOString();
+const round = Number(process.env.SQL_ROUND ?? 0);
+const widths = [360, 320, 390, 412, 768];
+const width = widths[round % widths.length];
+const local = ["127.0.0.1", "localhost"].includes(new URL(base).hostname);
+const record = (fields) =>
+  console.log(JSON.stringify({ runId, round, width, ...fields }));
+let queries = 0;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
   const context = await browser.newContext({
     permissions: ["clipboard-read", "clipboard-write"],
   });
+  // Nightly runs use only the local build. Never load third-party analytics.
+  const isolate = async (ctx) => {
+    if (local)
+      await ctx.route("**/*", (r) =>
+        new URL(r.request().url()).origin === base ? r.continue() : r.abort(),
+      );
+  };
+  await isolate(context);
   const page = await context.newPage();
   page.on("pageerror", console.error);
   await page.route("https://www.googletagmanager.com/**", (r) => r.abort());
@@ -27,8 +43,37 @@ try {
     await p.click("#" + id);
     await ready(p);
     const result = await p.innerText("#result");
+    record({
+      query: ++queries,
+      sql,
+      id,
+      expected: String(expected),
+      actual: result.slice(0, 180),
+      ok: expected.test(result),
+    });
     assert.match(result, expected, sql + " → " + result.slice(0, 150));
   }
+  async function exportPreview() {
+    const preview = page.locator("details").filter({ hasText: "共有するJSON" });
+    return JSON.parse(await preview.locator("pre").textContent());
+  }
+  const numeric =
+    "SELECT 9007199254740993, 9223372036854775807, -9223372036854775808, 1.5, 42";
+  await run(numeric, /9007199254740993/);
+  assert.deepEqual((await exportPreview()).rows[0], [
+    "9007199254740993",
+    "9223372036854775807",
+    "-9223372036854775808",
+    1.5,
+    42,
+  ]);
+  await run("SELECT 1e999, -1e999, NULL", /Infinity/);
+  assert.deepEqual((await exportPreview()).rows[0], [
+    "Infinity",
+    "-Infinity",
+    null,
+  ]);
+
   for (const [theme, table] of Object.entries({
     staff: "employees",
     shop: "orders",
@@ -43,6 +88,14 @@ try {
         { timeout: 45000 },
       );
       await run("SELECT COUNT(*) FROM " + table, new RegExp(n));
+      assert.deepEqual((await exportPreview()).rows, [[n]]);
+      if (local) {
+        const { sql, expected } = aggregate(theme, n);
+        await run(sql, /変更 0/);
+        const actual = (await exportPreview()).rows[0];
+        record({ theme, n, sql, expected, actual, kind: "aggregate" });
+        assert.deepEqual(actual, expected);
+      }
     }
     console.log(theme, "10k/100k/300k OK");
     await page.selectOption("#size", "10000");
@@ -73,6 +126,33 @@ try {
     page,
     "plan",
   );
+  if (local) {
+    const dept = 1 + ((round * 7) % 20);
+    const max = 1 + ((round * 313 + 999) % 10000);
+    let sum = 0,
+      count = 0;
+    for (let i = 1; i <= max; i++) {
+      if (1 + ((i * 7) % 20) !== dept) continue;
+      sum += 200000 + ((i * 7919) % 500000);
+      count++;
+    }
+    await run(
+      `SELECT COUNT(*), COALESCE(SUM(amount),0) FROM employees JOIN salaries ON id=employee_id WHERE department_id=${dept} AND id<=${max}`,
+      /変更 0/,
+    );
+    assert.deepEqual((await exportPreview()).rows, [[count, sum]]);
+    await run("BEGIN", /変更 0/);
+    await run("INSERT INTO qa VALUES(9,'trial')", /変更 1/);
+    await run("ROLLBACK", /変更 0/);
+    await run("SELECT COUNT(*) FROM qa", /変更 0/);
+    assert.deepEqual((await exportPreview()).rows, [[0]]);
+    const sibling = await context.newPage();
+    await sibling.goto(base + "/sql-practice/");
+    await ready(sibling);
+    await run("SELECT * FROM qa", /no such table/, sibling);
+    await sibling.close();
+    await page.bringToFront();
+  }
   await run("SELECT * FROM employees", /100件/);
   assert.equal(await page.locator("tbody tr").count(), 100);
   const sample = "SELECT '<script>alert(1)</script>' AS value";
@@ -86,13 +166,26 @@ try {
   assert.equal(data.sql, sample);
   assert.equal(data.rows[0][0], "<script>alert(1)</script>");
   assert.ok(data.schema.length && data.ms >= 0 && data.problem === "staff-01");
+  await page.getByText("JSONコピー", { exact: true }).click();
+  await page.waitForFunction(async () =>
+    (await navigator.clipboard.readText()).startsWith("{"),
+  );
+  assert.deepEqual(
+    JSON.parse(await page.evaluate(() => navigator.clipboard.readText())),
+    data,
+  );
   await page.click("#share");
+  await page.waitForFunction(async () =>
+    (await navigator.clipboard.readText()).startsWith(location.origin),
+  );
   await page.getByText("コピーしました", { exact: true }).waitFor();
   const link = await page.evaluate(() => navigator.clipboard.readText());
   assert.ok(link.startsWith(base + "/sql-practice/#"));
-  const other = await browser.newPage({
-    viewport: { width: 360, height: 800 },
+  const isolated = await browser.newContext({
+    viewport: { width, height: 800 },
   });
+  await isolate(isolated);
+  const other = await isolated.newPage();
   await other.goto(link);
   await ready(other);
   assert.equal(await other.inputValue("textarea"), sample);
@@ -113,12 +206,42 @@ try {
     "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n) SELECT sum(x) FROM n";
   await page.fill("textarea", slow);
   await page.click("#run");
+  await page.fill("textarea", "SELECT 2");
   await page.click("#stop");
   await ready();
   assert.match(await page.innerText("#result"), /停止/);
+  assert.equal((await exportPreview()).sql, slow);
   await run(slow, /タイムアウト/);
   await run("SELECT COUNT(*) FROM employees", /10000/);
+  record({ done: true, queries, manualStops: 1 });
   console.log(base, "stop, timeout, recovery OK");
 } finally {
   await browser.close();
+}
+
+// Compute independent expectations from the fixture rules, outside SQLite.
+function aggregate(theme, n) {
+  let amount = 0,
+    sales = 0,
+    qty = 0;
+  for (let i = 1; i <= n; i++) {
+    amount += 200000 + ((i * 7919) % 500000);
+    const q = 1 + ((i * 13) % 7);
+    qty += q;
+    sales += q * (100 + (((1 + ((i * 17) % 500)) * 71) % 9000));
+  }
+  return {
+    staff: {
+      sql: "SELECT COUNT(*), MIN(c), MAX(c), SUM(pay) FROM (SELECT d.id, COUNT(*) c, SUM(amount) pay FROM departments d JOIN employees e ON e.department_id=d.id JOIN salaries s ON s.employee_id=e.id GROUP BY d.id)",
+      expected: [20, n / 20, n / 20, amount],
+    },
+    shop: {
+      sql: "SELECT COUNT(*), MIN(c), MAX(c), SUM(q), SUM(revenue) FROM (SELECT p.id, COUNT(*) c, SUM(quantity) q, SUM(price*quantity) revenue FROM products p JOIN orders o ON o.product_id=p.id JOIN inventory i ON i.product_id=p.id GROUP BY p.id)",
+      expected: [500, n / 500, n / 500, qty, sales],
+    },
+    jobs: {
+      sql: "SELECT COUNT(*), MIN(c), MAX(c), SUM(c) FROM (SELECT a.id, COUNT(DISTINCT j.id) c FROM applicants a JOIN applications x ON x.applicant_id=a.id JOIN jobs j ON x.job_id=j.id JOIN companies co ON j.company_id=co.id GROUP BY a.id)",
+      expected: [5000, n / 5000, n / 5000, n],
+    },
+  }[theme];
 }

@@ -59,6 +59,7 @@ export default function Practice() {
   const [schema, setSchema] = useState([]),
     [log, setLog] = useState([]),
     [note, setNote] = useState("");
+  const executingSql = useRef("");
   const worker = useRef(),
     timer = useRef();
   const lesson = themes[theme],
@@ -103,6 +104,7 @@ export default function Practice() {
     if (!ready || !sql.trim()) return;
     const w = worker.current;
     const query = (plan ? "EXPLAIN QUERY PLAN " : "") + sql;
+    executingSql.current = query;
     setState("running");
     setNote("");
     timer.current = setTimeout(
@@ -290,7 +292,7 @@ export default function Practice() {
                 onClick={() =>
                   start(theme, size, {
                     error: "停止して初期化しました",
-                    sql,
+                    sql: executingSql.current,
                     schema,
                   })
                 }
@@ -353,7 +355,7 @@ export default function Practice() {
           <section>
             <h2>Dot・AI に相談</h2>
             <p>
-              自動送信なし。直近の実行内容（結果は最大5行）を確認し、機密情報を含めずに貼り付けてください。リンクには入力中のSQLと設定だけが入り、ブラウザ履歴や同期先に残る場合があります。
+              自動送信なし。大きな整数（安全な整数の範囲外）と無限大はJSONで文字列になります。直近の実行内容（結果は最大5行）を確認し、機密情報を含めずに貼り付けてください。リンクには入力中のSQLと設定だけが入り、ブラウザ履歴や同期先に残る場合があります。
             </p>
             {json && (
               <details>
