@@ -1,0 +1,9 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Practice from '../sql/Practice.jsx';
+---
+<BaseLayout title="SQL練習室" description="社員・EC・求人の架空データで、ブラウザ内のSQLiteを使ってSQLを練習できます。" analytics={false}>
+	<Practice client:only="react">
+		<p slot="fallback">SQL練習室を開くには JavaScript が必要です。</p>
+	</Practice>
+</BaseLayout>
