@@ -84,6 +84,13 @@ function schema() {
 }
 
 function clip(value) {
+  // Preserve SQLite INTEGER precision without breaking JSON.stringify.
+  if (typeof value === "bigint") {
+    const n = Number(value);
+    return Number.isSafeInteger(n) ? n : String(value);
+  }
+  if (typeof value === "number" && !Number.isFinite(value))
+    return String(value);
   if (value instanceof Uint8Array) return "[BLOB " + value.length + " bytes]";
   return typeof value === "string" && value.length > 200
     ? value.slice(0, 200) + "…"
@@ -105,7 +112,7 @@ function execute(sql) {
         more = true;
         break;
       }
-      rows.push(stmt.get().slice(0, 20).map(clip));
+      rows.push(stmt.get(null, { useBigInt: true }).slice(0, 20).map(clip));
     }
     names = stmt.getColumnNames();
   } finally {
