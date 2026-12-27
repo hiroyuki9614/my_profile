@@ -47,8 +47,8 @@ jobs:
               await page.locator('#run:enabled').waitFor({ timeout: 50000 });
               await page.evaluate(() => document.fonts.ready);
               const nav = page.getByRole('navigation', { name: 'サイト内ナビゲーション' });
-              assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Portfolio', 'Profile', 'SQL練習']);
-              assert.equal(await nav.getByRole('link', { current: 'page' }).getAttribute('href'), '/sql-practice/');
+              assert.deepEqual((await nav.getByRole('link').allTextContents()).map(label => label.trim()), ['Portfolio', 'Profile', 'SQL練習']);
+              assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/sql-practice/');
               const bytes = await page.screenshot({ type: 'jpeg', quality: 81, animations: 'disabled', scale: 'css' });
               const base64 = bytes.toString('base64');
               const lines = base64.match(/.{1,1900}/g);
