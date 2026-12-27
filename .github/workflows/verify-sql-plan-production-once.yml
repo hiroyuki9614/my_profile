@@ -1,0 +1,123 @@
+name: Verify the published SQL plan on PC and mobile
+on:
+  push:
+    branches: [verify/sql-plan-production-20261227]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Prepare Chromium
+        run: |
+          npm ci
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install chromium
+          fi
+      - name: Open the public site and display a real SQLite plan
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { setTimeout as delay } from 'node:timers/promises';
+          import { chromium } from 'playwright';
+
+          const origin = 'https://hiroyuki9614.com';
+          const sql = [
+            'SELECT d.name, ROUND(AVG(s.amount)) AS avg_pay',
+            'FROM employees e JOIN departments d',
+            '  ON d.id = e.department_id',
+            'JOIN salaries s ON s.employee_id=e.id',
+            'GROUP BY d.id ORDER BY avg_pay DESC, d.id LIMIT 5;',
+          ].join('\n');
+          const sums = Array(20).fill(0);
+          for (let i = 1; i <= 10000; i++) sums[i*7%20] += 200000 + i*7919%500000;
+          const expected = sums
+            .map((sum, idx) => [idx + 1, Math.round(sum / 500)])
+            .sort((a,b) => b[1] - a[1] || a[0] - b[0])
+            .slice(0,5)
+            .map(([dept,pay]) => ['部署' + dept, String(pay)]);
+          const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+          const devices = [['PC', 1280, 900, false], ['smartphone', 390, 900, true]];
+          try {
+            for (const [device, width, height, isMobile] of devices) {
+              const page = await browser.newPage({ viewport: { width, height }, isMobile, hasTouch: isMobile });
+              await page.route('**/*', route => {
+                if (new URL(route.request().url()).origin !== origin) return route.abort();
+                return route.continue({ headers: { ...route.request().headers(), 'cache-control': 'no-cache' } });
+              });
+              let published = false;
+              for (let attempt = 1; attempt <= 18; attempt++) {
+                const home = await page.goto(origin + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+                assert.equal(home?.status(), 200);
+                const nav = page.locator('header nav a');
+                const navPaths = await nav.evaluateAll(links => links.map(link => link.getAttribute('href')));
+                const practice = page.locator('header nav a[href="/sql-practice/"]');
+                const [response] = await Promise.all([
+                  page.waitForResponse(r => r.url() === origin + '/sql-practice/' && r.request().isNavigationRequest()),
+                  practice.click(),
+                ]);
+                assert.equal(response.status(), 200);
+                try {
+                  await page.locator('#query-plan').waitFor({ timeout: 5000 });
+                  assert.deepEqual(navPaths, ['/portfolio/', '/', '/sql-practice/']);
+                  published = true;
+                  break;
+                } catch (error) {
+                  if (attempt === 18) throw error;
+                  await delay(6000);
+                }
+              }
+              assert(published);
+              assert.equal(await page.locator('header nav a[aria-current="page"]').getAttribute('href'), '/sql-practice/');
+              await page.locator('#run:enabled').waitFor({ timeout: 50000 });
+              await page.locator('#editor').fill(sql);
+              await page.locator('#run').click();
+              const cells = page.locator('#result tbody tr');
+              await cells.first().waitFor();
+              const rows = await cells.evaluateAll(items => items.map(row => Array.from(row.cells, cell => cell.textContent.trim())));
+              assert.deepEqual(rows, expected);
+              await page.locator('#plan').click();
+              const steps = page.locator('#query-plan .plan-steps li');
+              await steps.first().waitFor();
+              const plan = (await steps.allTextContents()).map(step => step.trim());
+              assert(plan.some(step => step.startsWith('SCAN ')));
+              assert.equal(plan.filter(step => step.startsWith('SEARCH ')).length, 2);
+              assert(plan.some(step => step.includes('FOR GROUP BY')));
+              assert(plan.some(step => step.includes('FOR ORDER BY')));
+              assert.deepEqual(await cells.evaluateAll(items => items.map(row => Array.from(row.cells, cell => cell.textContent.trim()))), rows);
+              const geometry = await page.evaluate(() => {
+                const editor = document.querySelector('.practice-editor').getBoundingClientRect();
+                const plan = document.querySelector('#query-plan').getBoundingClientRect();
+                return {
+                  viewport: innerWidth,
+                  noHorizontalOverflow: document.documentElement.scrollWidth <= innerWidth,
+                  atRight: plan.left > editor.right && Math.abs(plan.top - editor.top) < 1,
+                  below: plan.top >= editor.bottom && Math.abs(plan.left - editor.left) < 1,
+                  pageColor: getComputedStyle(document.body).backgroundColor,
+                  headerColor: getComputedStyle(document.querySelector('header.header')).backgroundColor,
+                };
+              });
+              assert.equal(geometry.viewport, width);
+              assert(geometry.noHorizontalOverflow);
+              assert.equal(geometry.pageColor, 'rgb(246, 246, 246)');
+              assert.equal(geometry.headerColor, geometry.pageColor);
+              assert(isMobile ? geometry.below : geometry.atRight);
+              console.log(JSON.stringify({ device, width, url: page.url(), httpStatus: 200, position: isMobile ? 'below' : 'right', rows: rows.length, planSteps: plan.length, plan, background: geometry.pageColor }));
+              await page.close();
+            }
+          } finally {
+            await browser.close();
+          }
+          NODE
