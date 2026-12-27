@@ -1,0 +1,134 @@
+name: Verify public SQL table previews on PC and mobile
+on:
+  push:
+    branches: [verify/sql-table-production-20261227]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Prepare Chromium
+        run: |
+          npm ci
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install chromium
+          fi
+      - name: Verify all sample tables and ER diagrams on the public site
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { setTimeout as delay } from 'node:timers/promises';
+          import { chromium } from 'playwright';
+
+          const origin = 'https://hiroyuki9614.com';
+          const firstFive = create => Array.from({length: 5}, (_, index) => create(index + 1).map(String));
+          const themes = {
+            staff: {
+              tables: {
+                departments: firstFive(i => [i, '部署' + i]),
+                employees: firstFive(i => [i, '社員' + i, 1 + i*7%20]),
+                salaries: firstFive(i => [i, 200000 + i*7919%500000]),
+              },
+              relations: [
+                ['departments.id', '1 対 多', 'employees.department_id'],
+                ['employees.id', '1 対 0〜1', 'salaries.employee_id'],
+              ],
+            },
+            shop: {
+              tables: {
+                products: firstFive(i => [i, '商品' + i, 100 + i*71%9000]),
+                inventory: firstFive(i => [i, i%79]),
+                orders: firstFive(i => [i, 1+i*17%500, 1+i*13%7, '2025-01-0' + (i+1)]),
+              },
+              relations: [
+                ['products.id', '1 対 0〜1', 'inventory.product_id'],
+                ['products.id', '1 対 多', 'orders.product_id'],
+              ],
+            },
+            jobs: {
+              tables: {
+                companies: firstFive(i => [i, '企業' + i]),
+                jobs: firstFive(i => [i, 1+i%100, '求人' + i]),
+                applicants: firstFive(i => [i, '応募者' + i]),
+                applications: [['1','1'], ['1','2'], ['2','14'], ['2','15'], ['3','27']],
+              },
+              relations: [
+                ['companies.id', '1 対 多', 'jobs.company_id'],
+                ['applicants.id', '1 対 多', 'applications.applicant_id'],
+                ['jobs.id', '1 対 多', 'applications.job_id'],
+              ],
+            },
+          };
+          const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+          try {
+            for (const [device, width, isMobile] of [['PC',1280,false],['smartphone',390,true]]) {
+              const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile, hasTouch: isMobile });
+              await page.route('**/*', route => {
+                if (new URL(route.request().url()).origin !== origin) return route.abort();
+                return route.continue({ headers: { ...route.request().headers(), 'cache-control': 'no-cache' } });
+              });
+              const catalog = page.locator('.practice-catalog');
+              for (let attempt = 1; attempt <= 18; attempt++) {
+                const response = await page.goto(origin + '/sql-practice/', { waitUntil: 'domcontentloaded' });
+                assert.equal(response?.status(), 200);
+                try {
+                  await catalog.getByText('テーブルを見る', { exact: true }).waitFor({ timeout: 4500 });
+                  break;
+                } catch (error) {
+                  if (attempt === 18) throw error;
+                  await delay(5000);
+                }
+              }
+              assert.equal(await page.locator('header a[aria-current="page"]').getAttribute('href'), '/sql-practice/');
+              await page.locator('#run:enabled').waitFor({ timeout: 50000 });
+              await catalog.getByText('テーブルを見る', { exact: true }).click();
+              assert(await catalog.evaluate(el => el.open));
+              const tablePicker = page.locator('#table-preview-select');
+              for (const [theme, fixture] of Object.entries(themes)) {
+                await page.selectOption('#theme', theme);
+                await page.locator('#run:enabled').waitFor({ timeout: 50000 });
+                assert.deepEqual(await tablePicker.locator('option').evaluateAll(opts => opts.map(o => o.value)), Object.keys(fixture.tables));
+                for (const [table, expected] of Object.entries(fixture.tables)) {
+                  await tablePicker.selectOption(table);
+                  const rows = await page.locator('#table-preview tbody tr').evaluateAll(items =>
+                    items.map(row => Array.from(row.cells, cell => cell.textContent.trim())));
+                  assert.deepEqual(rows, expected, device + ' ' + table + ' sample');
+                  if (table === 'employees') assert.match(await page.locator('#table-preview thead').innerText(), /所属部署のID/);
+                  if (table === 'orders') assert.match(await page.locator('#table-preview thead').innerText(), /注文日/);
+                  if (table === 'applications') assert.match(await page.locator('#table-preview thead').innerText(), /応募先の求人ID/);
+                }
+                const diagram = catalog.locator('details').last();
+                if (!(await diagram.evaluate(el => el.open))) await diagram.locator('summary').click();
+                const links = diagram.locator('.table-relations li');
+                await links.first().waitFor();
+                const relations = await links.evaluateAll(edges => edges.map(edge => {
+                  const cells = Array.from(edge.children);
+                  const column = cell => Array.from(cell.querySelectorAll('code'), code => code.textContent).join('.');
+                  const cardinality = cells[1].textContent.replace(/─/g, '').trim();
+                  return [column(cells[0]), cardinality, column(cells[2])];
+                }));
+                assert.deepEqual(relations.sort(), fixture.relations.sort(), device + ' ' + theme + ' ER diagram');
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                const dot = JSON.parse(await page.locator('#dot-sql-context').textContent());
+                assert.equal(dot.lastAction, null);
+                console.log(JSON.stringify({ device, width, theme, tables: Object.keys(fixture.tables), visibleRowsPerTable: 5, relationships: relations, url: page.url() }));
+              }
+              await page.close();
+            }
+          } finally {
+            await browser.close();
+          }
+          NODE
