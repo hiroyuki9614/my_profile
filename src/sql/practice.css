@@ -42,7 +42,9 @@ body:has(.practice) > header.header {
   padding-block: 16px 12px;
 }
 .practice .practice-reset-note {
-  margin: 0;
+  margin: 12px 0 0;
+  color: #555;
+  font-size: 14px;
 }
 .practice-workspace {
   flex: 1;
@@ -262,10 +264,10 @@ body:has(.practice) > header.header {
   }
   .practice-workspace {
     grid-template:
-      "editor" minmax(0, 1.45fr)
-      "task" minmax(0, 0.55fr)
-      "result" minmax(0, 1.25fr)
-      "plan" minmax(0, 0.55fr) / minmax(0, 1fr);
+      "editor" minmax(0, 1.22fr)
+      "task" minmax(0, 0.65fr)
+      "result" minmax(0, 1.35fr)
+      "plan" minmax(0, 0.65fr) / minmax(0, 1fr);
     gap: 8px;
   }
   .practice-secondary {
@@ -273,8 +275,23 @@ body:has(.practice) > header.header {
     flex-direction: column;
     gap: 18px;
   }
-  .practice-settings {
+  .practice-viewport > .bar:first-child small {
+    font-size: 12px;
+  }
+  .practice .practice-settings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-self: start;
     gap: 5px 8px;
+  }
+  .practice-settings label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 14px;
+  }
+  .practice-settings label:first-child {
+    grid-column: 1 / -1;
   }
   .practice-settings :is(select, button) {
     padding-inline: 8px;
@@ -286,8 +303,22 @@ body:has(.practice) > header.header {
     margin-block: 6px;
     padding: 8px;
   }
+  .practice-task-intro {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .practice-task-intro button {
+    flex: none;
+    padding-inline: 8px;
+  }
   .practice-task .section-label {
     margin: 0;
+  }
+  .practice-task h2 {
+    margin-bottom: 0;
+    font-size: 15px;
   }
   .practice #result :is(td, th) {
     padding-block: 5px;
