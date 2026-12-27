@@ -247,7 +247,7 @@ try {
     await page.bringToFront();
   }
   await run("SELECT * FROM employees", /100件/);
-  assert.equal(await page.locator("tbody tr").count(), 100);
+  assert.equal(await page.locator("#result tbody tr").count(), 100);
   const sampled = (await readDotContext()).result;
   assert.equal(sampled.rows.length, 5);
   assert.equal(sampled.truncated, true);
