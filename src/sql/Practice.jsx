@@ -389,9 +389,6 @@ export default function Practice() {
           <h1>SQL 練習室</h1>
           <small>SQLite・架空データ</small>
         </div>
-        <p className="practice-reset-note">
-          テーマや件数の変更、再読み込み、停止、5秒の時間切れでDBと履歴を初期化します。
-        </p>
         <div className="bar practice-settings">
           <label>
             テーマ{" "}
@@ -477,18 +474,21 @@ export default function Practice() {
             </div>
           </section>
           <section className="practice-task" aria-labelledby="practice-task-heading">
-            <p className="section-label">課題</p>
-            <h2 id="practice-task-heading">{lesson[1]}</h2>
+            <div className="practice-task-intro">
+              <div>
+                <p className="section-label">課題</p>
+                <h2 id="practice-task-heading">{lesson[1]}</h2>
+              </div>
+              {hint < 2 && (
+                <button onClick={() => setHint(hint + 1)}>
+                  ヒント {hint + 1} / 2
+                </button>
+              )}
+            </div>
             {lesson.slice(2, 2 + hint).map((v) => (
               <p key={v}>{v}</p>
             ))}
-            {hint < 2 ? (
-              <button onClick={() => setHint(hint + 1)}>
-                ヒント {hint + 1} / 2
-              </button>
-            ) : (
-              <p>応用｜{lesson[5]}</p>
-            )}
+            {hint === 2 && <p>応用｜{lesson[5]}</p>}
           </section>
           <Output
             id="result"
@@ -516,6 +516,9 @@ export default function Practice() {
           />
         </div>
       </div>
+      <p className="practice-reset-note">
+        テーマや件数の変更、再読み込み、停止、5秒の時間切れでDBと履歴を初期化します。
+      </p>
       <div className="practice-secondary">
         <aside className="practice-reference" aria-labelledby="practice-counts-heading">
           <h2 id="practice-counts-heading">初期件数</h2>
