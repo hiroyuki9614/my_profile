@@ -99,8 +99,14 @@ jobs:
               const tablePicker = page.locator('#table-preview-select');
               for (const [theme, fixture] of Object.entries(themes)) {
                 await page.selectOption('#theme', theme);
+                const expectedTables = Object.keys(fixture.tables);
+                await page.waitForFunction(expected => {
+                  const picker = document.querySelector('#table-preview-select');
+                  const options = Array.from(picker?.options ?? [], option => option.value);
+                  return JSON.stringify(options) === JSON.stringify(expected);
+                }, expectedTables, { timeout: 50000 });
                 await page.locator('#run:enabled').waitFor({ timeout: 50000 });
-                assert.deepEqual(await tablePicker.locator('option').evaluateAll(opts => opts.map(o => o.value)), Object.keys(fixture.tables));
+                assert.deepEqual(await tablePicker.locator('option').evaluateAll(opts => opts.map(o => o.value)), expectedTables);
                 for (const [table, expected] of Object.entries(fixture.tables)) {
                   await tablePicker.selectOption(table);
                   const rows = await page.locator('#table-preview tbody tr').evaluateAll(items =>
