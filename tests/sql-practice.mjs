@@ -57,6 +57,11 @@ try {
     const preview = page.locator("details").filter({ hasText: "共有するJSON" });
     return JSON.parse(await preview.locator("pre").textContent());
   }
+  async function readDotContext(p = page) {
+    const contextElement = p.locator("#dot-sql-context");
+    assert.equal(await contextElement.count(), 1);
+    return JSON.parse(await contextElement.textContent());
+  }
   const workspacePositions = (p) =>
     p.evaluate(() => {
       const editor = document.querySelector(".practice-editor").getBoundingClientRect();
@@ -78,6 +83,14 @@ try {
   assert.equal(desktopPositions.headerBackground, "rgb(246, 246, 246)");
   assert.equal(desktopPositions.pageBackground, desktopPositions.headerBackground);
 
+  const emptyDotContext = {
+    version: 1,
+    status: "ready",
+    lastAction: null,
+    result: null,
+    executionPlan: null,
+  };
+  assert.deepEqual(await readDotContext(), emptyDotContext);
   const numeric =
     "SELECT 9007199254740993, 9223372036854775807, -9223372036854775808, 1.5, 42";
   await run(numeric, /9007199254740993/);
@@ -142,6 +155,7 @@ try {
   await run("INSERT INTO qa VALUES(1,NULL)", /NOT NULL/);
   await run("CREATE INDEX dept ON employees(department_id)", /変更 0/);
   const lastResult = await page.innerText("#result");
+  const priorResult = (await readDotContext()).result;
   const planSql = "SELECT * FROM employees WHERE department_id=3";
   await run(planSql, /SEARCH.*dept/, page, "plan");
   assert.equal(await page.innerText("#result"), lastResult);
@@ -149,10 +163,29 @@ try {
   assert.equal(planExport.sql, "EXPLAIN QUERY PLAN " + planSql);
   assert.ok(planExport.columns.includes("detail"));
   assert.ok(planExport.rows.some((row) => row.some((value) => /SEARCH.*dept/.test(value))));
+  const afterPlan = await readDotContext();
+  assert.equal(afterPlan.status, "ready");
+  assert.deepEqual(afterPlan.lastAction, { type: "plan", sql: planExport.sql });
+  assert.deepEqual(afterPlan.result, priorResult);
+  assert.equal(afterPlan.executionPlan.sql, planExport.sql);
+  assert.deepEqual(afterPlan.executionPlan.columns, planExport.columns);
+  assert.deepEqual(afterPlan.executionPlan.rows, planExport.rows);
+  await page.fill("#editor", "SELECT 987654 AS unsent");
+  assert.deepEqual(await readDotContext(), afterPlan);
+  await page.getByText("AIが読み取る要素", { exact: true }).click();
+  assert.ok(await page.locator("#dot-sql-context").isVisible());
+  await page.getByText("AIが読み取る要素", { exact: true }).click();
   const lastPlan = await page.innerText("#query-plan");
   await run("SELECT 4242 AS answer", /4242/);
   assert.equal(await page.innerText("#query-plan"), lastPlan);
+  const afterRun = await readDotContext();
+  assert.deepEqual(afterRun.lastAction, { type: "result", sql: "SELECT 4242 AS answer" });
+  assert.deepEqual(afterRun.result.rows, [[4242]]);
+  assert.deepEqual(afterRun.executionPlan, afterPlan.executionPlan);
   await run("SELECT * FROM missing_plan_table", /no such table/, page, "plan");
+  const afterError = await readDotContext();
+  assert.match(afterError.executionPlan.error, /no such table/);
+  assert.deepEqual(afterError.result, afterRun.result);
   assert.match(await page.innerText("#result"), /4242/);
   if (local) {
     const dept = 1 + ((round * 7) % 20);
@@ -183,6 +216,9 @@ try {
   }
   await run("SELECT * FROM employees", /100件/);
   assert.equal(await page.locator("tbody tr").count(), 100);
+  const sampled = (await readDotContext()).result;
+  assert.equal(sampled.rows.length, 5);
+  assert.equal(sampled.truncated, true);
   const sample = "SELECT '<script>alert(1)</script>' AS value";
   await run(sample, /script/);
   assert.equal(await page.locator("#result script").count(), 0);
@@ -218,6 +254,7 @@ try {
   await ready(other);
   assert.equal(await other.inputValue("textarea"), sample);
   assert.match(await other.innerText("#result"), /準備完了/);
+  assert.deepEqual(await readDotContext(other), emptyDotContext);
   const smallPositions = await workspacePositions(other);
   if (smallPositions.desktop) {
     assert.ok(smallPositions.planLeft > smallPositions.editorRight);
@@ -234,6 +271,7 @@ try {
   await page.click("#reset");
   await ready();
   assert.match(await page.innerText("#query-plan"), /「実行計画」を押す/);
+  assert.deepEqual(await readDotContext(), emptyDotContext);
   await run("SELECT * FROM qa", /no such table/);
   console.log(
     "CRUD, DDL, constraints, plan, limits, escaping, JSON, fragment, isolation, mobile, reset OK",
@@ -247,6 +285,9 @@ try {
   await ready();
   assert.match(await page.innerText("#result"), /停止/);
   assert.equal((await exportPreview()).sql, slow);
+  const stopped = await readDotContext();
+  assert.deepEqual(stopped.lastAction, { type: "result", sql: slow });
+  assert.match(stopped.result.error, /停止/);
   await run(slow, /タイムアウト/);
   await run("SELECT COUNT(*) FROM employees", /10000/);
   record({ done: true, queries, manualStops: 1 });
