@@ -59,8 +59,8 @@ export const pageInfo: PageInfo = {
 		type: 'website',
 	},
 	navigation: [
-		{ label: 'Portfolio', path: `${rootPath}/portfolio/` },
-		{ label: 'Profile', path: `${rootPath}/` },
+		{ label: 'portfolio', path: `${rootPath}/portfolio/` },
+		{ label: 'profile', path: `${rootPath}/` },
 		{ label: 'SQL練習', path: '/sql-practice/' },
 	],
 } as const;
