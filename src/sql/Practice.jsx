@@ -242,6 +242,8 @@ export default function Practice() {
     [log, setLog] = useState([]),
     [outputs, setOutputs] = useState({}),
     [note, setNote] = useState("");
+  const question = useRef(null);
+  const response = useRef(null);
   const executing = useRef(null);
   const worker = useRef(),
     timer = useRef();
@@ -257,6 +259,8 @@ export default function Practice() {
   }
   function start(t, n, { kind, entry } = {}) {
     dispose();
+    if (question.current) question.current.value = "";
+    if (response.current) response.current.value = "";
     setState("loading");
     setCounts({});
     setTables([]);
@@ -388,6 +392,7 @@ export default function Practice() {
         <div className="bar">
           <h1>SQL 練習室</h1>
           <small>SQLite・架空データ</small>
+          <a className="practice-help-link" href="#dot-ai-help">AIに相談 ↓</a>
         </div>
         <div className="bar practice-settings">
           <label>
@@ -519,6 +524,35 @@ export default function Practice() {
       <p className="practice-reset-note">
         テーマや件数の変更、再読み込み、停止、5秒の時間切れでDBと履歴を初期化します。
       </p>
+      <section id="dot-ai-help" aria-labelledby="dot-ai-title">
+        <h2 id="dot-ai-title">Dot・AIへの質問と回答</h2>
+        <p>質問を書いたら、このタブを操作できるDotやAIに「質問を読んで、回答欄に書いて」と伝えてください。自動送信はありません。</p>
+        <div className="practice-dialogue">
+          <div>
+            <label htmlFor="dot-ai-question">あなたの質問</label>
+            <textarea
+              id="dot-ai-question"
+              ref={question}
+              autoComplete="off"
+              spellCheck={false}
+              rows={6}
+              placeholder="例）部署ごとの人数を数えるには？ ヒントだけください。"
+            />
+          </div>
+          <div>
+            <label htmlFor="dot-ai-response">Dot・AIの回答</label>
+            <textarea
+              id="dot-ai-response"
+              ref={response}
+              autoComplete="off"
+              spellCheck={false}
+              rows={6}
+              placeholder="ヒントやSQL例を書き込む欄です。試すSQLは自分で選んでSQL入力欄にコピーしてください。"
+            />
+          </div>
+        </div>
+        <small>このタブだけで使えます。DBの初期化や再読み込みで両欄は消えます。共有JSONやSQLリンクには含まれません。</small>
+      </section>
       <div className="practice-secondary">
         <aside className="practice-reference" aria-labelledby="practice-counts-heading">
           <h2 id="practice-counts-heading">初期件数</h2>
@@ -538,7 +572,7 @@ export default function Practice() {
           </details>
         </aside>
         <section className="practice-share">
-          <h2>DotやAIに相談する</h2>
+          <h2>実行内容をAIと確認する</h2>
           <p>
             AIが操作できるブラウザでこの練習室を開きます。SQLを実行したら、通話中のAIに「実行したよ。練習室の結果を見て」と伝えてください。
           </p>
@@ -549,6 +583,8 @@ export default function Practice() {
             <summary>AIが読み取る要素</summary>
             <ul>
               <li><code>#dot-sql-context</code>　直近のSQL・結果・実行計画</li>
+              <li><code>#dot-ai-question</code>　あなたの質問</li>
+              <li><code>#dot-ai-response</code>　Dot・AIの回答</li>
               <li><code>#editor</code>　SQL入力欄</li>
               <li><code>#result</code>　実行結果</li>
               <li><code>#query-plan</code>　実行計画</li>
