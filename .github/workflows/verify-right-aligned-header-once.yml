@@ -89,3 +89,27 @@ jobs:
         run: |
           npm view impeccable@4.8.0 repository.url | grep -F 'pbakaus/impeccable'
           npx --yes impeccable@4.8.0 detect src/components/HeaderNav/index.astro
+      - name: Audit the built header in the browser
+        if: ${{ !cancelled() }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+
+          const source = readFileSync('dist/sql-practice/index.html', 'utf8');
+          const head = source.match(/<head\b[^>]*>[\s\S]*?<\/head>/)?.[0];
+          const header = source.match(/<header\b[^>]*class="header"[^>]*>[\s\S]*?<\/header>/)?.[0];
+          assert(head && header, 'The built SQL practice document must contain a site header');
+          const cleanedHead = head.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+          mkdirSync('dist/header-design-audit', { recursive: true });
+          writeFileSync('dist/header-design-audit/index.html',
+            '<!doctype html><html lang="ja">' + cleanedHead + '<body>' + header + '</body></html>');
+          NODE
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/header-audit-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:4321/header-design-audit/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          npx --yes impeccable@4.8.0 detect --json http://127.0.0.1:4321/header-design-audit/
