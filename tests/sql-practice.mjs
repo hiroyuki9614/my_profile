@@ -66,20 +66,40 @@ try {
     p.evaluate(() => {
       const editor = document.querySelector(".practice-editor").getBoundingClientRect();
       const plan = document.querySelector("#query-plan").getBoundingClientRect();
+      const task = document.querySelector(".practice-task").getBoundingClientRect();
+      const result = document.querySelector("#result").getBoundingClientRect();
       return {
         editorRight: editor.right,
         editorTop: editor.top,
         editorBottom: editor.bottom,
+        taskLeft: task.left,
+        taskTop: task.top,
+        taskBottom: task.bottom,
         planLeft: plan.left,
         planTop: plan.top,
+        resultTop: result.top,
+        resultBottom: result.bottom,
+        viewportBottom: window.visualViewport?.height ?? innerHeight,
         desktop: innerWidth > 760,
         headerBackground: getComputedStyle(document.querySelector("header.header")).backgroundColor,
         pageBackground: getComputedStyle(document.body).backgroundColor,
       };
     });
+  async function verifyResultScroll(p) {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    const positions = await workspacePositions(p);
+    assert.ok(positions.resultBottom <= positions.viewportBottom + 1, JSON.stringify(positions));
+    await p.locator("#result .tableWrap").evaluate((scroller) => {
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+    assert.ok(await p.locator("#result .tableWrap").evaluate(el => el.scrollTop > 0 && el.clientHeight > 0));
+  }
   const desktopPositions = await workspacePositions(page);
-  assert.ok(desktopPositions.planLeft > desktopPositions.editorRight);
-  assert.equal(desktopPositions.planTop, desktopPositions.editorTop);
+  assert.ok(desktopPositions.taskLeft > desktopPositions.editorRight);
+  assert.equal(desktopPositions.taskTop, desktopPositions.editorTop);
+  assert.equal(desktopPositions.planLeft, desktopPositions.taskLeft);
+  assert.ok(desktopPositions.planTop >= desktopPositions.taskBottom);
+  assert.ok(desktopPositions.resultBottom <= desktopPositions.viewportBottom);
   assert.equal(desktopPositions.headerBackground, "rgb(246, 246, 246)");
   assert.equal(desktopPositions.pageBackground, desktopPositions.headerBackground);
 
@@ -248,6 +268,7 @@ try {
   }
   await run("SELECT * FROM employees", /100件/);
   assert.equal(await page.locator("#result tbody tr").count(), 100);
+  await verifyResultScroll(page);
   const sampled = (await readDotContext()).result;
   assert.equal(sampled.rows.length, 5);
   assert.equal(sampled.truncated, true);
@@ -292,12 +313,18 @@ try {
   assert.ok(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await other.locator(".practice-catalog summary").first().click();
   assert.deepEqual(await readDotContext(other), emptyDotContext);
+  await other.evaluate(() => window.scrollTo(0, 0));
   const smallPositions = await workspacePositions(other);
   if (smallPositions.desktop) {
-    assert.ok(smallPositions.planLeft > smallPositions.editorRight);
+    assert.ok(smallPositions.taskLeft > smallPositions.editorRight);
+    assert.equal(smallPositions.planLeft, smallPositions.taskLeft);
   } else {
-    assert.ok(smallPositions.planTop >= smallPositions.editorBottom);
+    assert.ok(smallPositions.taskTop >= smallPositions.editorBottom);
+    assert.ok(smallPositions.resultTop >= smallPositions.taskBottom);
+    assert.ok(smallPositions.planTop >= smallPositions.resultBottom);
   }
+  await run("SELECT * FROM employees", /100件/, other);
+  await verifyResultScroll(other);
   assert.equal(smallPositions.headerBackground, smallPositions.pageBackground);
   assert.ok(
     await other.evaluate(
