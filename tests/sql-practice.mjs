@@ -42,7 +42,7 @@ try {
     await p.fill("textarea", sql);
     await p.click("#" + id);
     await ready(p);
-    const result = await p.innerText("#result");
+    const result = await p.innerText(id === "plan" ? "#query-plan" : "#result");
     record({
       query: ++queries,
       sql,
@@ -57,6 +57,27 @@ try {
     const preview = page.locator("details").filter({ hasText: "共有するJSON" });
     return JSON.parse(await preview.locator("pre").textContent());
   }
+  const workspacePositions = (p) =>
+    p.evaluate(() => {
+      const editor = document.querySelector(".practice-editor").getBoundingClientRect();
+      const plan = document.querySelector("#query-plan").getBoundingClientRect();
+      return {
+        editorRight: editor.right,
+        editorTop: editor.top,
+        editorBottom: editor.bottom,
+        planLeft: plan.left,
+        planTop: plan.top,
+        desktop: innerWidth > 760,
+        headerBackground: getComputedStyle(document.querySelector("header.header")).backgroundColor,
+        pageBackground: getComputedStyle(document.body).backgroundColor,
+      };
+    });
+  const desktopPositions = await workspacePositions(page);
+  assert.ok(desktopPositions.planLeft > desktopPositions.editorRight);
+  assert.equal(desktopPositions.planTop, desktopPositions.editorTop);
+  assert.equal(desktopPositions.headerBackground, "rgb(246, 246, 246)");
+  assert.equal(desktopPositions.pageBackground, desktopPositions.headerBackground);
+
   const numeric =
     "SELECT 9007199254740993, 9223372036854775807, -9223372036854775808, 1.5, 42";
   await run(numeric, /9007199254740993/);
@@ -120,12 +141,19 @@ try {
   await run("DELETE FROM qa", /変更 1/);
   await run("INSERT INTO qa VALUES(1,NULL)", /NOT NULL/);
   await run("CREATE INDEX dept ON employees(department_id)", /変更 0/);
-  await run(
-    "SELECT * FROM employees WHERE department_id=3",
-    /SEARCH.*dept/,
-    page,
-    "plan",
-  );
+  const lastResult = await page.innerText("#result");
+  const planSql = "SELECT * FROM employees WHERE department_id=3";
+  await run(planSql, /SEARCH.*dept/, page, "plan");
+  assert.equal(await page.innerText("#result"), lastResult);
+  const planExport = await exportPreview();
+  assert.equal(planExport.sql, "EXPLAIN QUERY PLAN " + planSql);
+  assert.ok(planExport.columns.includes("detail"));
+  assert.ok(planExport.rows.some((row) => row.some((value) => /SEARCH.*dept/.test(value))));
+  const lastPlan = await page.innerText("#query-plan");
+  await run("SELECT 4242 AS answer", /4242/);
+  assert.equal(await page.innerText("#query-plan"), lastPlan);
+  await run("SELECT * FROM missing_plan_table", /no such table/, page, "plan");
+  assert.match(await page.innerText("#result"), /4242/);
   if (local) {
     const dept = 1 + ((round * 7) % 20);
     const max = 1 + ((round * 313 + 999) % 10000);
@@ -190,6 +218,13 @@ try {
   await ready(other);
   assert.equal(await other.inputValue("textarea"), sample);
   assert.match(await other.innerText("#result"), /準備完了/);
+  const smallPositions = await workspacePositions(other);
+  if (smallPositions.desktop) {
+    assert.ok(smallPositions.planLeft > smallPositions.editorRight);
+  } else {
+    assert.ok(smallPositions.planTop >= smallPositions.editorBottom);
+  }
+  assert.equal(smallPositions.headerBackground, smallPositions.pageBackground);
   assert.ok(
     await other.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -198,6 +233,7 @@ try {
   await run("SELECT * FROM qa", /no such table/, other);
   await page.click("#reset");
   await ready();
+  assert.match(await page.innerText("#query-plan"), /「実行計画」を押す/);
   await run("SELECT * FROM qa", /no such table/);
   console.log(
     "CRUD, DDL, constraints, plan, limits, escaping, JSON, fragment, isolation, mobile, reset OK",
