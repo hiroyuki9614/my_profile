@@ -48,6 +48,58 @@ function initial() {
   };
 }
 
+function Output({ id, title, output, status }) {
+  const detailColumn =
+    id === "query-plan" ? output?.columns?.indexOf("detail") ?? -1 : -1;
+
+  return (
+    <section id={id} aria-labelledby={id + "-heading"}>
+      <h2 id={id + "-heading"}>{title}</h2>
+      {status ? (
+        <p role="status">{status}</p>
+      ) : output?.error ? (
+        <p role="alert">{output.error}</p>
+      ) : output ? (
+        <>
+          <p role="status" className="output-summary">
+            {output.rows.length}
+            {output.more ? "件以上（先頭100件）" : "件"}
+            {id === "result" && " ・ 変更 " + output.changes + "件"}
+            {output.wide && " ・ 先頭20列"}
+            {output.ms != null && " ・ " + output.ms + " ms"}
+          </p>
+          {detailColumn >= 0 ? (
+            <ol className="plan-steps">
+              {output.rows.map((row, i) => (
+                <li key={i}><code>{row[detailColumn]}</code></li>
+              ))}
+            </ol>
+          ) : !!output.columns?.length && (
+            <div className="tableWrap">
+              <table>
+                <thead>
+                  <tr>
+                    {output.columns.map((column, i) => (
+                      <th key={i} scope="col">{column}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {output.rows.map((row, i) => (
+                    <tr key={i}>
+                      {row.map((value, j) => <td key={j}>{value ?? "NULL"}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 export default function Practice() {
   const [seed] = useState(initial);
   const [theme, setTheme] = useState(seed.theme),
@@ -58,25 +110,29 @@ export default function Practice() {
     [counts, setCounts] = useState({});
   const [schema, setSchema] = useState([]),
     [log, setLog] = useState([]),
+    [outputs, setOutputs] = useState({}),
     [note, setNote] = useState("");
-  const executingSql = useRef("");
+  const executing = useRef(null);
   const worker = useRef(),
     timer = useRef();
   const lesson = themes[theme],
-    result = log[0],
-    ready = state === "ready";
+    latest = log[0],
+    ready = state === "ready",
+    running = state === "result" || state === "plan";
   function dispose() {
     clearTimeout(timer.current);
     worker.current?.terminate();
     worker.current = null;
+    executing.current = null;
   }
-  function start(t, n, message = "") {
+  function start(t, n, { kind, entry } = {}) {
     dispose();
     setState("loading");
     setCounts({});
     setSchema([]);
     setNote("");
-    setLog(message ? [message] : []);
+    setLog(entry ? [entry] : []);
+    setOutputs(entry ? { [kind]: entry } : {});
     const w = new Worker(workerUrl);
     worker.current = w;
     function fail() {
@@ -100,51 +156,66 @@ export default function Practice() {
     start(theme, size);
     return dispose;
   }, [theme, size]);
-  function run(plan = false) {
-    if (!ready || !sql.trim()) return;
+  function run(kind = "result") {
+    if (!ready || executing.current || !sql.trim()) return;
     const w = worker.current;
-    const query = (plan ? "EXPLAIN QUERY PLAN " : "") + sql;
-    executingSql.current = query;
-    setState("running");
+    const query = (kind === "plan" ? "EXPLAIN QUERY PLAN " : "") + sql;
+    executing.current = { kind, sql: query };
+    setState(kind);
     setNote("");
     timer.current = setTimeout(
       () =>
         start(theme, size, {
-          error: "タイムアウト（5秒）で初期化しました",
-          sql: query,
-          ms: 5000,
-          schema,
+          kind,
+          entry: {
+            error: "タイムアウト（5秒）で初期化しました",
+            sql: query,
+            ms: 5000,
+            schema,
+          },
         }),
       5000,
     );
     w.onerror = () =>
       w === worker.current &&
       start(theme, size, {
-        error: "実行失敗のため初期化しました",
-        sql: query,
-        schema,
+        kind,
+        entry: { error: "実行失敗のため初期化しました", sql: query, schema },
       });
     w.onmessage = ({ data }) => {
       if (w !== worker.current) return;
       clearTimeout(timer.current);
+      executing.current = null;
       if (data.schema) setSchema(data.schema);
+      const entry = { ...data, sql: query, schema };
+      setOutputs((old) => ({ ...old, [kind]: entry }));
       setLog((old) => [
-        { ...data, sql: query, schema },
+        entry,
         ...old.slice(0, 9).map(({ sql, error, ms }) => ({ sql, error, ms })),
       ]);
       setState("ready");
     };
     w.postMessage({ sql: query });
   }
+
+  function stop() {
+    const request = executing.current;
+    if (!request) return;
+    start(theme, size, {
+      kind: request.kind,
+      entry: { error: "停止して初期化しました", sql: request.sql, schema },
+    });
+  }
+
   const json =
-    result &&
+    latest &&
     JSON.stringify(
       {
         problem: theme + "-01",
         task: lesson[1],
         size,
-        ...result,
-        rows: result.rows?.slice(0, 5),
+        ...latest,
+        rows: latest.rows?.slice(0, 5),
         sampleLimit: 5,
       },
       null,
@@ -171,12 +242,12 @@ export default function Practice() {
     <main className="practice">
       <div className="bar">
         <h1>SQL 練習室</h1>
-        <small>SQLite · タブ内限定</small>
+        <small>SQLite・架空データ</small>
       </div>
       <p>
-        架空のデータを使います。テーマ・件数の変更、再読み込み、停止、5秒の時間切れでDBと履歴を初期化します。
+        テーマや件数の変更、再読み込み、停止、5秒の時間切れでDBと履歴を初期化します。
       </p>
-      <div className="bar">
+      <div className="bar practice-settings">
         <label>
           テーマ{" "}
           <select
@@ -214,10 +285,78 @@ export default function Practice() {
           DBをリセット
         </button>
       </div>
-      <div className="gridSql">
-        <aside>
+      <div className="practice-workspace">
+        <section className="practice-editor">
+          <div className="bar">
+            <label htmlFor="editor">SQL（先頭の1文を実行）</label>
+            <button onClick={() => setSql(lesson[4])}>例に戻す</button>
+          </div>
+          {seed.shared && (
+            <p>
+              共有リンクから読み込みました。実行前にSQLを確認してください。
+            </p>
+          )}
+          <textarea
+            id="editor"
+            aria-label="SQL"
+            spellCheck={false}
+            autoComplete="off"
+            maxLength={8000}
+            value={sql}
+            onChange={(e) => setSql(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run();
+            }}
+          />
+          <div className="bar">
+            <button
+              id="run"
+              disabled={!ready || !sql.trim()}
+              onClick={() => run()}
+            >
+              実行
+            </button>
+            <button
+              id="plan"
+              aria-controls="query-plan"
+              disabled={!ready || !sql.trim()}
+              onClick={() => run("plan")}
+            >
+              実行計画
+            </button>
+            <button id="stop" disabled={!running} onClick={stop}>
+              停止
+            </button>
+            <small>Ctrl / ⌘ + Enter</small>
+          </div>
+        </section>
+        <Output
+          id="query-plan"
+          title="実行計画"
+          output={outputs.plan}
+          status={
+            state === "plan"
+              ? "計画を取得中…"
+              : !outputs.plan
+                ? "「実行計画」を押すと表示します。"
+                : ""
+          }
+        />
+        <Output
+          id="result"
+          title="実行結果"
+          output={outputs.result}
+          status={
+            {
+              loading: "データ生成中…",
+              failed: "初期化失敗。DBをリセットしてください。",
+              result: "実行中…",
+            }[state] ?? (!outputs.result ? "準備完了。SQLを実行してください。" : "")
+          }
+        />
+        <aside className="practice-reference" aria-label="課題とスキーマ">
           <section>
-            <small>初級　{theme}-01</small>
+            <p className="section-label">課題</p>
             <h2>{lesson[1]}</h2>
             {lesson.slice(2, 2 + hint).map((v) => (
               <p key={v}>{v}</p>
@@ -248,158 +387,53 @@ export default function Practice() {
             </details>
           </section>
         </aside>
-        <article>
-          <section>
-            <div className="bar">
-              <label htmlFor="editor">SQL（先頭の1文を実行）</label>
-              <button onClick={() => setSql(lesson[4])}>例に戻す</button>
-            </div>
-            {seed.shared && (
-              <p>
-                共有リンクから読み込みました。実行前にSQLを確認してください。
-              </p>
-            )}
-            <textarea
-              id="editor"
-              aria-label="SQL"
-              spellCheck={false}
-              autoComplete="off"
-              maxLength={8000}
-              value={sql}
-              onChange={(e) => setSql(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run();
-              }}
-            />
-            <div className="bar">
-              <button
-                id="run"
-                disabled={!ready || !sql.trim()}
-                onClick={() => run()}
-              >
-                ▶ 実行
-              </button>
-              <button
-                id="plan"
-                disabled={!ready || !sql.trim()}
-                onClick={() => run(true)}
-              >
-                実行計画
-              </button>
-              <button
-                id="stop"
-                disabled={state !== "running"}
-                onClick={() =>
-                  start(theme, size, {
-                    error: "停止して初期化しました",
-                    sql: executingSql.current,
-                    schema,
-                  })
-                }
-              >
-                停止
-              </button>
-              <small>Ctrl / ⌘ + Enter</small>
-            </div>
-          </section>
-          <section id="result">
-            <h2 role="status">
-              {
-                {
-                  loading: "データ生成中…",
-                  failed: "初期化失敗。DBをリセットしてください。",
-                  running: "実行中…",
-                  ready: result
-                    ? "実行結果"
-                    : "準備完了。まずは例を実行しましょう。",
-                }[state]
-              }
-            </h2>
-            {result && (
-              <>
-                {result.error ? (
-                  <p role="alert">{result.error}</p>
-                ) : (
-                  <p>
-                    {result.rows.length}
-                    {result.more ? "件以上（先頭100件）" : "件"} ・ 変更{" "}
-                    {result.changes}件 {result.wide ? "・先頭20列" : ""}
-                  </p>
-                )}
-                {result.ms != null && <small>{result.ms} ms</small>}
-                {!!result.columns?.length && (
-                  <div className="tableWrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          {result.columns.map((v, i) => (
-                            <th key={i}>{v}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {result.rows.map((row, i) => (
-                          <tr key={i}>
-                            {row.map((v, j) => (
-                              <td key={j}>{v ?? "NULL"}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-          <section>
-            <h2>Dot・AI に相談</h2>
-            <p>
-              自動送信なし。大きな整数（安全な整数の範囲外）と無限大はJSONで文字列になります。直近の実行内容（結果は最大5行）を確認し、機密情報を含めずに貼り付けてください。リンクには入力中のSQLと設定だけが入り、ブラウザ履歴や同期先に残る場合があります。
-            </p>
-            {json && (
-              <details>
-                <summary>共有するJSONを確認</summary>
-                <pre>{json}</pre>
-              </details>
-            )}
-            <div className="bar">
-              <button disabled={!json} onClick={() => copy(json)}>
-                JSONコピー
-              </button>
-              <button disabled={!json} onClick={download}>
-                JSON保存
-              </button>
-              <button
-                id="share"
-                disabled={!sql.trim()}
-                onClick={() =>
-                  copy(
-                    location.origin +
-                      location.pathname +
-                      "#" +
-                      new URLSearchParams({ theme, size, sql }),
-                  )
-                }
-              >
-                SQLリンクをコピー
-              </button>
-            </div>
-            <p role="status">{note}</p>
+        <section className="practice-share">
+          <h2>Dot・AI に相談</h2>
+          <p>
+            自動送信なし。大きな整数（安全な整数の範囲外）と無限大はJSONで文字列になります。直近の実行内容（結果は最大5行）を確認し、機密情報を含めずに貼り付けてください。リンクには入力中のSQLと設定だけが入り、ブラウザ履歴や同期先に残る場合があります。
+          </p>
+          {json && (
             <details>
-              <summary>実行履歴（最大10件）</summary>
-              {log.map((l, i) => (
-                <pre key={i}>
-                  {l.sql}　{l.error ?? l.ms + " ms"}
-                </pre>
-              ))}
+              <summary>共有するJSONを確認</summary>
+              <pre>{json}</pre>
             </details>
-            <small>
-              表示は最大100行・20列・各200文字。
-              <a href="/sql-js-LICENSE.txt">sql.js ライセンス</a>
-            </small>
-          </section>
-        </article>
+          )}
+          <div className="bar">
+            <button disabled={!json} onClick={() => copy(json)}>
+              JSONコピー
+            </button>
+            <button disabled={!json} onClick={download}>
+              JSON保存
+            </button>
+            <button
+              id="share"
+              disabled={!sql.trim()}
+              onClick={() =>
+                copy(
+                  location.origin +
+                    location.pathname +
+                    "#" +
+                    new URLSearchParams({ theme, size, sql }),
+                )
+              }
+            >
+              SQLリンクをコピー
+            </button>
+          </div>
+          <p role="status">{note}</p>
+          <details>
+            <summary>実行履歴（最大10件）</summary>
+            {log.map((l, i) => (
+              <pre key={i}>
+                {l.sql}　{l.error ?? l.ms + " ms"}
+              </pre>
+            ))}
+          </details>
+          <small>
+            表示は最大100行・20列・各200文字。
+            <a href="/sql-js-LICENSE.txt">sql.js ライセンス</a>
+          </small>
+        </section>
       </div>
     </main>
   );
