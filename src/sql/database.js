@@ -1,5 +1,6 @@
 // Classic worker. Only the app supplies the Vite asset paths and dataset settings.
 let db;
+let tableNames = [];
 const datasets = {
   staff: [
     [
@@ -97,6 +98,72 @@ function clip(value) {
     : value;
 }
 
+function identifier(name) {
+  return '"' + name.replaceAll('"', '""') + '"';
+}
+
+function tableCatalog() {
+  const present =
+    db.exec("SELECT name FROM main.sqlite_schema WHERE type = 'table'")[0]
+      ?.values.map(([name]) => name) ?? [];
+  const names = tableNames.filter((name) => present.includes(name));
+  return names.map((name) => {
+    const table = identifier(name);
+    const fields = db.exec("PRAGMA main.table_xinfo(" + table + ")")[0]?.values ?? [];
+    const columns = fields.filter((field) => field[6] !== 1)
+      .slice(0, 20).map((field) => field[1]);
+    const primaryKey = fields
+      .filter((field) => field[5] > 0)
+      .sort((a, b) => a[5] - b[5])
+      .map((field) => field[1]);
+    const order = primaryKey.length
+      ? " ORDER BY " + primaryKey.map(identifier).join(", ")
+      : "";
+    const statement = db.prepare(
+      "SELECT " + columns.map(identifier).join(", ") + " FROM main." + table + order + " LIMIT 5",
+    );
+    const rows = [];
+    try {
+      while (statement.step()) {
+        rows.push(statement.get(null, { useBigInt: true }).map(clip));
+      }
+    } finally {
+      statement.free();
+    }
+
+    const references = new Map();
+    const foreignKeys =
+      db.exec("PRAGMA main.foreign_key_list(" + table + ")")[0]?.values ?? [];
+    for (const [id, , parent, childColumn, parentColumn] of foreignKeys) {
+      if (!names.includes(parent)) continue;
+      const relation = references.get(id) ?? { parent, childColumns: [], parentColumns: [] };
+      relation.childColumns.push(childColumn);
+      relation.parentColumns.push(parentColumn);
+      references.set(id, relation);
+    }
+
+    return {
+      name,
+      columns,
+      rows,
+      relations: Array.from(references.values(), (relation) => ({
+        ...relation,
+        oneToOne:
+          primaryKey.length === relation.childColumns.length &&
+          primaryKey.every((key) => relation.childColumns.includes(key)),
+      })),
+    };
+  });
+}
+
+function catalogResponse() {
+  try {
+    return { tables: tableCatalog() };
+  } catch {
+    return { tables: null };
+  }
+}
+
 function execute(sql) {
   if (sql.includes("\0")) throw Error("NUL文字は使えません");
   // prepare compiles only the first statement. Always release it before
@@ -135,7 +202,9 @@ self.onmessage = async ({ data }) => {
       importScripts(data.engine);
       const SQL = await initSqlJs({ locateFile: () => data.wasm });
       db = new SQL.Database();
-      postMessage({ counts: create(data.theme, data.size), schema: schema() });
+      const counts = create(data.theme, data.size);
+      tableNames = Object.keys(counts);
+      postMessage({ counts, schema: schema(), ...catalogResponse() });
       return;
     }
     const result = execute(data.sql);
@@ -143,11 +212,13 @@ self.onmessage = async ({ data }) => {
       ...result,
       ms: +(performance.now() - start).toFixed(2),
       schema: schema(),
+      ...catalogResponse(),
     });
   } catch (error) {
     postMessage({
       error: String(error.message || error).slice(0, 500),
       ms: +(performance.now() - start).toFixed(2),
+      ...(!data.engine && db ? catalogResponse() : {}),
     });
   }
 };

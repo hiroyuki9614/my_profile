@@ -91,6 +91,24 @@ try {
     executionPlan: null,
   };
   assert.deepEqual(await readDotContext(), emptyDotContext);
+  const catalog = page.locator(".practice-catalog");
+  const preview = page.locator("#table-preview");
+  const chooseTable = (name) => page.selectOption("#table-preview-select", name);
+  const tableRows = () => preview.locator("tbody tr").evaluateAll((rows) =>
+    rows.map((row) => Array.from(row.cells, (cell) => cell.textContent)),
+  );
+  await catalog.getByText("テーブルを見る", { exact: true }).click();
+  await chooseTable("employees");
+  assert.match(await preview.locator("thead").innerText(), /所属部署のID/);
+  const initialSample = await tableRows();
+  assert.equal(initialSample.length, 5);
+  assert.deepEqual(initialSample[0], ["1", "社員1", "8"]);
+  await catalog.getByText("テーブル間の関係（ER図）", { exact: true }).click();
+  const staffRelations = await catalog.locator(".table-relations").innerText();
+  assert.match(staffRelations, /departments[\s\S]*department_id/);
+  assert.match(staffRelations, /salaries[\s\S]*employee_id/);
+  assert.deepEqual(await readDotContext(), emptyDotContext);
+  await catalog.getByText("テーブルを見る", { exact: true }).click();
   const numeric =
     "SELECT 9007199254740993, 9223372036854775807, -9223372036854775808, 1.5, 42";
   await run(numeric, /9007199254740993/);
@@ -131,6 +149,13 @@ try {
         assert.deepEqual(actual, expected);
       }
     }
+    const sampleTable = { staff: "employees", shop: "orders", jobs: "applications" }[theme];
+    await catalog.getByText("テーブルを見る", { exact: true }).click();
+    const previousContext = await readDotContext();
+    await chooseTable(sampleTable);
+    assert.equal((await tableRows()).length, 5);
+    assert.deepEqual(await readDotContext(), previousContext);
+    await catalog.getByText("テーブルを見る", { exact: true }).click();
     console.log(theme, "10k/100k/300k OK");
     await page.selectOption("#size", "10000");
     await ready();
@@ -149,6 +174,13 @@ try {
     /変更 0/,
   );
   await run("INSERT INTO qa VALUES(1,'one')", /変更 1/);
+  const changeName = "UPDATE employees SET name='練習用の名前' WHERE id=1";
+  await run(changeName, /変更 1/);
+  await catalog.getByText("テーブルを見る", { exact: true }).click();
+  await chooseTable("employees");
+  assert.deepEqual((await tableRows())[0], ["1", "練習用の名前", "8"]);
+  assert.equal((await exportPreview()).sql, changeName);
+  await catalog.getByText("テーブルを見る", { exact: true }).click();
   await run("UPDATE qa SET name='two'", /変更 1/);
   await run("SELECT * FROM qa", /two/);
   await run("DELETE FROM qa", /変更 1/);
@@ -215,7 +247,7 @@ try {
     await page.bringToFront();
   }
   await run("SELECT * FROM employees", /100件/);
-  assert.equal(await page.locator("tbody tr").count(), 100);
+  assert.equal(await page.locator("#result tbody tr").count(), 100);
   const sampled = (await readDotContext()).result;
   assert.equal(sampled.rows.length, 5);
   assert.equal(sampled.truncated, true);
@@ -254,6 +286,11 @@ try {
   await ready(other);
   assert.equal(await other.inputValue("textarea"), sample);
   assert.match(await other.innerText("#result"), /準備完了/);
+  await other.locator(".practice-catalog summary").first().click();
+  await other.selectOption("#table-preview-select", "employees");
+  assert.match(await other.locator("#table-preview tbody tr").first().innerText(), /社員1/);
+  assert.ok(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await other.locator(".practice-catalog summary").first().click();
   assert.deepEqual(await readDotContext(other), emptyDotContext);
   const smallPositions = await workspacePositions(other);
   if (smallPositions.desktop) {

@@ -122,6 +122,53 @@ body:has(.practice) > header.header {
 .practice summary {
   cursor: pointer;
 }
+.practice .practice-catalog {
+  margin-block: 0 24px;
+}
+.practice-catalog summary {
+  width: fit-content;
+}
+.practice-catalog > summary {
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding-block: 10px;
+}
+.practice-catalog caption {
+  padding: 0 0 6px;
+  color: #555;
+  font: 14px/1.5 system-ui, sans-serif;
+  text-align: left;
+}
+.practice-catalog th span {
+  display: block;
+  margin-top: 2px;
+  color: #555;
+  font: 500 14px/1.5 system-ui, sans-serif;
+}
+.practice-catalog .tableWrap:focus-visible {
+  outline: 2px solid #245746;
+  outline-offset: 2px;
+}
+.practice-catalog .table-relations {
+  max-width: 40rem;
+  margin-block: 8px 12px;
+}
+.table-relations li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px;
+  border-bottom: 1px solid #d1d1d1;
+}
+.table-relations li code {
+  display: block;
+}
+.table-relations .relation-cardinality {
+  color: #555;
+  font-size: 14px;
+  white-space: nowrap;
+}
 .practice pre {
   white-space: pre-wrap;
   font-size: 14px;
