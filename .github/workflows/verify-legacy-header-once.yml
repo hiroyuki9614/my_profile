@@ -1,0 +1,78 @@
+name: Verify and capture the original header
+on:
+  push:
+    branches: [verify/legacy-header-20261227]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build the pull request
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+          npm run verify:build
+      - name: Capture desktop and smartphone
+        run: |
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/sql-screenshot-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:4321/sql-practice/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+
+          const origin = 'http://127.0.0.1:4321';
+          const browser = await chromium.launch();
+          try {
+            for (const [label, width, height] of [['desktop', 1280, 645], ['mobile', 390, 510]]) {
+              const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+              await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+              await page.goto(origin + '/sql-practice/', { waitUntil: 'domcontentloaded' });
+              await page.locator('#run:enabled').waitFor({ timeout: 50000 });
+              await page.evaluate(() => document.fonts.ready);
+              const nav = page.locator('header nav.header-nav');
+              assert.deepEqual((await nav.getByRole('link').allTextContents()).map(label => label.trim()), ['portfolio', 'profile', 'SQL練習']);
+              assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/sql-practice/');
+              const links = await nav.getByRole('link').evaluateAll(nodes => nodes.map(node => {
+                const { left, right, top } = node.getBoundingClientRect();
+                return { left, right, top };
+              }));
+              assert(links.every(({ left, right, top }, i) =>
+                left >= 0 && right <= width && top === links[0].top &&
+                  (i === 0 || left > links[i - 1].right)
+              ), label + ' navigation position ' + JSON.stringify(links));
+              const currentDot = nav.locator('li.current');
+              assert.equal(await currentDot.evaluate(node => getComputedStyle(node, '::after').borderTopWidth), '7px');
+              await nav.getByRole('link').first().focus();
+              await page.keyboard.press('Tab');
+              assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '/');
+              await page.keyboard.press('Tab');
+              assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '/sql-practice/');
+              await page.evaluate(() => document.activeElement.blur());
+              const bytes = await page.screenshot({ type: 'jpeg', quality: 81, animations: 'disabled', scale: 'css' });
+              const base64 = bytes.toString('base64');
+              const lines = base64.match(/.{1,1900}/g);
+              for (let i = 0; i < lines.length; i++) console.log('SQLVIEW|' + label + '|' + i + '|' + lines[i]);
+              console.log('SQLVIEW-END|' + label + '|' + lines.length + '|' + bytes.length);
+              await page.close();
+            }
+          } finally {
+            await browser.close();
+          }
+          NODE
