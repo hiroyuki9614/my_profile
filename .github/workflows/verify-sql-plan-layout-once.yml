@@ -1,4 +1,4 @@
-name: Verify the SQL practice plan layout
+name: Capture SQL execution plan on PC and mobile
 on:
   push:
     branches: [verify/sql-plan-layout-20261227]
@@ -7,9 +7,9 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  capture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
         with:
@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Build and select Chromium
+      - name: Build PR and prepare the browser
         run: |
           npm ci
           npm run verify:build
@@ -27,27 +27,63 @@ jobs:
           else
             npx playwright install chromium
           fi
-      - name: Run the SQL practice regression suite
-        env:
-          SQL_ROUND: '1'
+          if [ -z "$(fc-list :lang=ja)" ]; then
+            timeout 35s sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=10 install -y fonts-noto-cjk
+          fi
+      - name: Produce screenshots with the actual query plan open
         run: |
-          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/sql-plan-preview.log" 2>&1 &
-          preview_pid=$!
-          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
-          for attempt in {1..30}; do
-            if curl -fsS http://127.0.0.1:4321/ -o /dev/null; then break; fi
-            sleep 1
-          done
-          node tests/sql-practice.mjs
-      - name: Audit the rendered exercise with Impeccable
-        if: ${{ !cancelled() }}
-        run: |
-          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/sql-plan-audit-preview.log" 2>&1 &
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/plan-screenshot.log" 2>&1 &
           preview_pid=$!
           trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
           for attempt in {1..30}; do
             if curl -fsS http://127.0.0.1:4321/sql-practice/ -o /dev/null; then break; fi
             sleep 1
           done
-          npm view impeccable@4.8.0 repository.url | grep -F 'pbakaus/impeccable'
-          npx --yes impeccable@4.8.0 detect --json http://127.0.0.1:4321/sql-practice/
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+
+          const origin = 'http://127.0.0.1:4321';
+          const sql = [
+            'SELECT d.name, AVG(s.amount) AS pay',
+            'FROM employees e JOIN departments d',
+            '  ON d.id = e.department_id',
+            'JOIN salaries s ON s.employee_id=e.id',
+            'GROUP BY d.id ORDER BY pay DESC',
+            'LIMIT 5;',
+          ].join('\n');
+          const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+          try {
+            for (const [label, width, height] of [['desktop', 1280, 760], ['mobile', 390, 1040]]) {
+              const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: label === 'mobile', hasTouch: label === 'mobile' });
+              await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+              await page.goto(origin + '/sql-practice/', { waitUntil: 'domcontentloaded' });
+              await page.locator('#run:enabled').waitFor({ timeout: 50000 });
+              await page.locator('#editor').fill(sql);
+              await page.locator('#run').click();
+              await page.locator('#result tbody tr').first().waitFor();
+              await page.locator('#run:enabled').waitFor();
+              const result = await page.locator('#result tbody').innerText();
+              await page.locator('#plan').click();
+              await page.locator('#query-plan .plan-steps li').first().waitFor();
+              await page.locator('#run:enabled').waitFor();
+              assert.equal(await page.locator('#result tbody').innerText(), result);
+              const plan = await page.locator('#query-plan .plan-steps li').allTextContents();
+              assert(plan.length >= 3 && plan.some(step => /SCAN|SEARCH/.test(step)));
+              const editorRect = await page.locator('.practice-editor').boundingBox();
+              const planRect = await page.locator('#query-plan').boundingBox();
+              if (label === 'desktop') assert(planRect.x >= editorRect.x + editorRect.width);
+              else assert(planRect.y >= editorRect.y + editorRect.height);
+              await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
+              await page.evaluate(() => document.fonts.ready);
+              const jpeg = await page.screenshot({ type: 'jpeg', quality: 84, animations: 'disabled', scale: 'css' });
+              const lines = jpeg.toString('base64').match(/.{1,1900}/g);
+              for (let i = 0; i < lines.length; i++) console.log('PLANSHOT|' + label + '|' + i + '|' + lines[i]);
+              console.log('PLANSHOT-END|' + label + '|' + lines.length + '|' + jpeg.length);
+              console.log(label + ' plan steps: ' + JSON.stringify(plan));
+              await page.close();
+            }
+          } finally {
+            await browser.close();
+          }
+          NODE
