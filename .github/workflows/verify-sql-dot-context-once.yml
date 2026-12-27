@@ -1,0 +1,41 @@
+name: Verify SQL practice in-tab context
+on:
+  push:
+    branches: [verify/sql-dot-context-20261227]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build and prepare Chromium
+        run: |
+          npm ci
+          npm run verify:build
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install chromium
+          fi
+      - name: Verify the DOM read and SQL flow in the same browser tab
+        env:
+          SQL_ROUND: '1'
+        run: |
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/sql-dot-context.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:4321/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          node tests/sql-practice.mjs
