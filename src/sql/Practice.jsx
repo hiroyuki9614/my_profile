@@ -388,9 +388,12 @@ export default function Practice() {
           </section>
         </aside>
         <section className="practice-share">
-          <h2>Dot・AI に相談</h2>
+          <h2>DotやAIに相談する</h2>
           <p>
-            自動送信なし。大きな整数（安全な整数の範囲外）と無限大はJSONで文字列になります。直近の実行内容（結果は最大5行）を確認し、機密情報を含めずに貼り付けてください。リンクには入力中のSQLと設定だけが入り、ブラウザ履歴や同期先に残る場合があります。
+            「JSONコピー」で、直近のSQLと結果の先頭5行をコピーできます。実行計画を表示した直後は、計画の先頭5行が入ります。
+          </p>
+          <p>
+            「共有するJSONを確認」で中身を確認し、共有してよい内容だけをDotやAIのチャットに貼り付けて送ってください。
           </p>
           {json && (
             <details>
@@ -421,6 +424,15 @@ export default function Practice() {
             </button>
           </div>
           <p role="status">{note}</p>
+          <details>
+            <summary>JSONとSQLリンクについて</summary>
+            <p>
+              安全な整数の範囲を超える整数と無限大は、JSONでは文字列になります。
+            </p>
+            <p>
+              SQLリンクで開き直せるのは、入力中のSQLとデータの設定です。リンクはブラウザの履歴や同期先に残ることがあります。
+            </p>
+          </details>
           <details>
             <summary>実行履歴（最大10件）</summary>
             {log.map((l, i) => (
