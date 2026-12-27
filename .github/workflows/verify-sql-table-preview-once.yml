@@ -1,0 +1,83 @@
+name: Verify SQL practice table previews
+on:
+  push:
+    branches: [verify/sql-table-preview-final-20261227]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build and prepare Chromium
+        run: |
+          npm ci
+          npm run verify:build
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install chromium
+          fi
+          if [ -z "$(fc-list :lang=ja)" ]; then
+            timeout 35s sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=10 install -y fonts-noto-cjk
+          fi
+      - name: Verify SQLite preview, foreign keys and the existing SQL flow
+        env:
+          SQL_ROUND: '1'
+        run: |
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/table-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:4321/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          node tests/sql-practice.mjs
+      - name: Capture the open table preview and ER diagram
+        run: |
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/table-screenshot.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:4321/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+
+          const origin = 'http://127.0.0.1:4321';
+          const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+          try {
+            for (const [key, width, height] of [['desktop',1280,770],['mobile',390,970]]) {
+              const page = await browser.newPage({ viewport: { width, height }, isMobile: key === 'mobile', hasTouch: key === 'mobile' });
+              await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+              await page.goto(origin + '/sql-practice/');
+              await page.locator('#run:enabled').waitFor({ timeout: 50000 });
+              await page.getByText('テーブルを見る', { exact: true }).click();
+              await page.selectOption('#table-preview-select', 'employees');
+              await page.getByText('テーブル間の関係（ER図）', { exact: true }).click();
+              assert.equal(await page.locator('#table-preview tbody tr').count(), 5);
+              assert.equal(await page.locator('.table-relations li').count(), 2);
+              assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+              await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
+              await page.evaluate(() => document.fonts.ready);
+              const jpeg = await page.screenshot({ type: 'jpeg', quality: 83, animations: 'disabled', scale: 'css' });
+              const chunks = jpeg.toString('base64').match(/.{1,1900}/g);
+              for (let i = 0; i < chunks.length; i++) console.log('TABLESHOT|' + key + '|' + i + '|' + chunks[i]);
+              console.log('TABLESHOT-END|' + key + '|' + chunks.length + '|' + jpeg.length);
+              await page.close();
+            }
+          } finally {
+            await browser.close();
+          }
+          NODE
