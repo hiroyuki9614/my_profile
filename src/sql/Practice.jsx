@@ -30,6 +30,120 @@ const themes = {
     "存在しない求人への応募を INSERT して外部キー制約を確認しよう。",
   ],
 };
+const tableLabels = {
+  departments: ["部署", { id: "部署ID", name: "部署名" }],
+  employees: ["社員", { id: "社員ID", name: "社員名", department_id: "所属部署のID" }],
+  salaries: ["給与", { employee_id: "社員のID", amount: "給与額" }],
+  products: ["商品", { id: "商品ID", name: "商品名", price: "商品単価" }],
+  inventory: ["在庫", { product_id: "商品ID", stock: "在庫数" }],
+  orders: ["注文", {
+    id: "注文ID",
+    product_id: "注文した商品のID",
+    quantity: "注文数",
+    ordered_on: "注文日",
+  }],
+  companies: ["企業", { id: "企業ID", name: "企業名" }],
+  jobs: ["求人", { id: "求人ID", company_id: "募集した企業のID", title: "求人タイトル" }],
+  applicants: ["応募者", { id: "応募者ID", name: "応募者名" }],
+  applications: ["応募", { applicant_id: "応募者のID", job_id: "応募先の求人ID" }],
+};
+
+function TableExplorer({ tables, loading }) {
+  const [selectedName, setSelectedName] = useState("");
+  const table = tables?.find(({ name }) => name === selectedName) ?? tables?.[0];
+
+  return (
+    <details className="practice-catalog">
+      <summary>テーブルを見る</summary>
+      {table ? (
+        <>
+          <label htmlFor="table-preview-select">テーブル</label>{" "}
+          <select
+            id="table-preview-select"
+            value={table.name}
+            onChange={(event) => setSelectedName(event.target.value)}
+          >
+            {tables.map(({ name }) => (
+              <option value={name} key={name}>
+                {tableLabels[name][0]}（{name}）
+              </option>
+            ))}
+          </select>
+          {table.rows.length ? (
+            <div
+              className="tableWrap"
+              tabIndex={0}
+              role="region"
+              aria-label={tableLabels[table.name][0] + "の先頭5件"}
+            >
+              <table id="table-preview">
+                <caption>先頭{table.rows.length}件</caption>
+                <thead>
+                  <tr>
+                    {table.columns.map((column) => (
+                      <th key={column} scope="col">
+                        <code>{column}</code>
+                        <span>{Object.hasOwn(tableLabels[table.name][1], column)
+                          ? tableLabels[table.name][1][column]
+                          : "説明なし"}</span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {table.rows.map((row, index) => (
+                    <tr key={index}>
+                      {row.map((value, column) => (
+                        <td key={column}>{value ?? "NULL"}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p>このテーブルにはデータがありません。</p>
+          )}
+          <details>
+            <summary>テーブル間の関係（ER図）</summary>
+            {tables.some(({ relations }) => relations.length) ? (
+              <ul className="table-relations">
+                {tables.flatMap(({ name, relations }) =>
+                  relations.map(({ parent, parentColumns, childColumns, oneToOne }, index) => (
+                    <li key={name + ":" + index}>
+                      <span>
+                        <code>{parent}</code>
+                        <code>{parentColumns.filter(Boolean).join(", ") || "主キー"}</code>
+                      </span>
+                      <span className="relation-cardinality">
+                        <span aria-hidden="true">─</span> {oneToOne ? "1 対 0〜1" : "1 対 多"} <span aria-hidden="true">─</span>
+                      </span>
+                      <span>
+                        <code>{name}</code>
+                        <code>{childColumns.join(", ")}</code>
+                      </span>
+                    </li>
+                  )),
+                )}
+              </ul>
+            ) : (
+              <p>表示できる外部キーの関係がありません。</p>
+            )}
+          </details>
+        </>
+      ) : (
+        <p role="status">
+          {loading
+            ? "データを準備しています。"
+            : tables === null
+              ? "テーブルを表示できませんでした。"
+              : "表示できる練習用テーブルがありません。"}
+        </p>
+      )}
+    </details>
+  );
+}
+
 const sizes = [10000, 100000, 300000];
 function initial() {
   const params = new URLSearchParams(
@@ -123,7 +237,8 @@ export default function Practice() {
     [hint, setHint] = useState(0);
   const [state, setState] = useState("loading"),
     [counts, setCounts] = useState({});
-  const [schema, setSchema] = useState([]),
+  const [tables, setTables] = useState([]),
+    [schema, setSchema] = useState([]),
     [log, setLog] = useState([]),
     [outputs, setOutputs] = useState({}),
     [note, setNote] = useState("");
@@ -144,6 +259,7 @@ export default function Practice() {
     dispose();
     setState("loading");
     setCounts({});
+    setTables([]);
     setSchema([]);
     setNote("");
     setLog(entry ? [entry] : []);
@@ -162,6 +278,7 @@ export default function Practice() {
       clearTimeout(timer.current);
       setSchema(data.schema);
       setCounts(data.counts);
+      setTables(data.tables);
       setState("ready");
     };
     w.postMessage({ engine, wasm, theme: t, size: n });
@@ -201,8 +318,10 @@ export default function Practice() {
       if (w !== worker.current) return;
       clearTimeout(timer.current);
       executing.current = null;
-      if (data.schema) setSchema(data.schema);
-      const entry = { ...data, sql: query, schema };
+      const { tables: currentTables, ...output } = data;
+      if (currentTables !== undefined) setTables(currentTables);
+      if (output.schema) setSchema(output.schema);
+      const entry = { ...output, sql: query, schema };
       setOutputs((old) => ({ ...old, [kind]: entry }));
       setLog((old) => [
         entry,
@@ -310,6 +429,7 @@ export default function Practice() {
           DBをリセット
         </button>
       </div>
+      <TableExplorer tables={tables} loading={state === "loading"} />
       <div className="practice-workspace">
         <section className="practice-editor">
           <div className="bar">
