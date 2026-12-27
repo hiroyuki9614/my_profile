@@ -1,0 +1,104 @@
+name: Verify SQL practice viewport layout
+on:
+  push:
+    branches: [verify/sql-practice-viewport-final-20261227]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build and prepare Chromium
+        run: |
+          npm ci
+          npm run verify:build
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install chromium
+          fi
+          if [ -z "$(fc-list :lang=ja)" ]; then
+            timeout 35s sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=10 install -y fonts-noto-cjk
+          fi
+      - name: Verify the existing SQL and viewport behavior
+        env:
+          SQL_ROUND: '1'
+        run: |
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/sql-viewport.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:4321/sql-practice/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          node tests/sql-practice.mjs
+      - name: Capture the task, result and plan on PC and smartphone
+        run: |
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/sql-viewport-shot.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:4321/sql-practice/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+
+          const origin = 'http://127.0.0.1:4321';
+          const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+          try {
+            for (const [key, width, height] of [
+              ['desktop',1280,720],['mobile',390,844],['compact',320,640],
+            ]) {
+              const page = await browser.newPage({ viewport: { width, height }, isMobile: key !== 'desktop', hasTouch: key !== 'desktop' });
+              await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+              await page.goto(origin + '/sql-practice/');
+              await page.locator('#run:enabled').waitFor({ timeout: 50000 });
+              await page.locator('#editor').fill('SELECT id, name, department_id\nFROM employees\nORDER BY id\nLIMIT 100;');
+              await page.locator('#run').click();
+              await page.locator('#result tbody tr').first().waitFor();
+              await page.locator('#plan:enabled').click();
+              await page.locator('#query-plan .plan-steps li').first().waitFor();
+              await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
+              await page.evaluate(() => document.fonts.ready);
+              const geometry = await page.evaluate(() => {
+                const rect = selector => document.querySelector(selector).getBoundingClientRect();
+                const output = document.querySelector('#result .tableWrap');
+                return {
+                  viewport: innerHeight,
+                  resultTop: rect('#result').top,
+                  resultBottom: rect('#result').bottom,
+                  firstRowTop: rect('#result tbody tr').top,
+                  resultScroll: output.scrollHeight > output.clientHeight,
+                  taskTop: rect('.practice-task').top,
+                  planTop: rect('#query-plan').top,
+                  editorTop: rect('.practice-editor').top,
+                  taskRight: rect('.practice-task').left > rect('.practice-editor').right,
+                };
+              });
+              console.log(JSON.stringify({ key, width, height, ...geometry }));
+              assert(geometry.resultBottom <= height + 1 && geometry.resultScroll, JSON.stringify(geometry));
+              assert(geometry.firstRowTop < geometry.resultBottom, JSON.stringify(geometry));
+              assert(geometry.planTop >= geometry.resultTop);
+              if (key === 'desktop') assert(geometry.taskRight && geometry.taskTop === geometry.editorTop);
+              if (key !== 'compact') {
+                const jpeg = await page.screenshot({ type: 'jpeg', quality: 83, scale: 'css', animations: 'disabled' });
+                const chunks = jpeg.toString('base64').match(/.{1,1900}/g);
+                chunks.forEach((chunk,index) => console.log('VIEWSHOT|' + key + '|' + index + '|' + chunk));
+                console.log('VIEWSHOT-END|' + key + '|' + chunks.length + '|' + jpeg.length);
+              }
+              await page.close();
+            }
+          } finally {
+            await browser.close();
+          }
+          NODE
