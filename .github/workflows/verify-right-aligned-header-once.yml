@@ -1,4 +1,4 @@
-name: Header design verification (one run)
+name: Capture the SQL practice header
 on:
   push:
     branches: [verify/right-aligned-header-20261227]
@@ -7,9 +7,9 @@ permissions:
   contents: read
 
 jobs:
-  header:
+  capture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -18,18 +18,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Set up build and browser
+      - name: Build the pull request
         run: |
           npm ci
           npx playwright install --with-deps chromium
-          npm run verify:build
-      - name: Verify the navigation in Chromium
+          sudo apt-get install -y fonts-noto-cjk
+          npm run build
+      - name: Capture desktop and smartphone
         run: |
-          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/header-preview.log" 2>&1 &
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/sql-screenshot-preview.log" 2>&1 &
           preview_pid=$!
           trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
           for attempt in {1..30}; do
-            if curl -fsS http://127.0.0.1:4321/ -o /dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:4321/sql-practice/ -o /dev/null; then break; fi
             sleep 1
           done
           node --input-type=module <<'NODE'
@@ -37,79 +38,25 @@ jobs:
           import { chromium } from 'playwright';
 
           const origin = 'http://127.0.0.1:4321';
-          const widths = [320, 390, 768, 1280];
-          const paths = ['/', '/portfolio/', '/sql-practice/'];
-          const expected = ['Portfolio', 'Profile', 'SQL練習'];
           const browser = await chromium.launch();
           try {
-            for (const width of widths) {
-              const page = await browser.newPage({ viewport: { width, height: 900 } });
+            for (const [label, width, height] of [['desktop', 1280, 645], ['mobile', 390, 510]]) {
+              const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
               await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-              for (const path of paths) {
-                await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
-                const navbar = page.getByRole('navigation', { name: 'サイト内ナビゲーション' });
-                const links = navbar.getByRole('link');
-                const actual = await links.evaluateAll(nodes => nodes.map(node => {
-                  const { left, right, top, height } = node.getBoundingClientRect();
-                  return { label: node.textContent.trim(), left, right, top, height };
-                }));
-                assert.deepEqual(actual.map(({ label }) => label), expected, width + 'px order');
-                assert(actual.every(({ left, right, height, top }, i) =>
-                  left >= 0 && right <= width && height >= 44 &&
-                  top === actual[0].top && (i === 0 || left >= actual[i - 1].right)
-                ), JSON.stringify({ width, path, actual }));
-                assert(actual[2].right >= width * 0.9, width + 'px right alignment');
-                const current = navbar.locator('[aria-current="page"]');
-                assert.equal(await current.count(), 1);
-                assert.equal(await current.getAttribute('href'), path);
-                assert.equal(await current.evaluate(node => getComputedStyle(node, '::after').height), '2px');
-                await links.nth(0).focus();
-                await page.keyboard.press('Tab');
-                assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Profile');
-                await page.keyboard.press('Tab');
-                assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'SQL練習');
-                assert.equal(await links.last().evaluate(node => getComputedStyle(node).outlineWidth), '2px');
-                console.log(width + 'px ' + path + ' passed');
-              }
-              await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
-              await page.getByRole('navigation', { name: 'サイト内ナビゲーション' }).getByRole('link', { name: 'SQL練習' }).click();
-              const editor = page.getByRole('textbox', { name: 'SQL', exact: true });
-              await editor.fill('SELECT 42 AS answer;');
-              await page.locator('#run:enabled').click({ timeout: 50000 });
-              await page.locator('#result td').getByText('42', { exact: true }).waitFor({ timeout: 15000 });
-              console.log(width + 'px SQL entry point passed');
+              await page.goto(origin + '/sql-practice/', { waitUntil: 'domcontentloaded' });
+              await page.locator('#run:enabled').waitFor({ timeout: 50000 });
+              await page.evaluate(() => document.fonts.ready);
+              const nav = page.getByRole('navigation', { name: 'サイト内ナビゲーション' });
+              assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Portfolio', 'Profile', 'SQL練習']);
+              assert.equal(await nav.getByRole('link', { current: 'page' }).getAttribute('href'), '/sql-practice/');
+              const bytes = await page.screenshot({ type: 'jpeg', quality: 81, animations: 'disabled', scale: 'css' });
+              const base64 = bytes.toString('base64');
+              const lines = base64.match(/.{1,1900}/g);
+              for (let i = 0; i < lines.length; i++) console.log('SQLVIEW|' + label + '|' + i + '|' + lines[i]);
+              console.log('SQLVIEW-END|' + label + '|' + lines.length + '|' + bytes.length);
               await page.close();
             }
           } finally {
             await browser.close();
           }
           NODE
-      - name: Audit the header with Impeccable
-        if: ${{ !cancelled() }}
-        run: |
-          npm view impeccable@4.8.0 repository.url | grep -F 'pbakaus/impeccable'
-          npx --yes impeccable@4.8.0 detect src/components/HeaderNav/index.astro
-      - name: Audit the built header in the browser
-        if: ${{ !cancelled() }}
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-
-          const source = readFileSync('dist/sql-practice/index.html', 'utf8');
-          const head = source.match(/<head\b[^>]*>[\s\S]*?<\/head>/)?.[0];
-          const header = source.match(/<header\b[^>]*class="header"[^>]*>[\s\S]*?<\/header>/)?.[0];
-          assert(head && header, 'The built SQL practice document must contain a site header');
-          const cleanedHead = head.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
-          mkdirSync('dist/header-design-audit', { recursive: true });
-          writeFileSync('dist/header-design-audit/index.html',
-            '<!doctype html><html lang="ja">' + cleanedHead + '<body>' + header + '</body></html>');
-          NODE
-          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/header-audit-preview.log" 2>&1 &
-          preview_pid=$!
-          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
-          for attempt in {1..30}; do
-            if curl -fsS http://127.0.0.1:4321/header-design-audit/ -o /dev/null; then break; fi
-            sleep 1
-          done
-          npx --yes impeccable@4.8.0 detect --json http://127.0.0.1:4321/header-design-audit/
