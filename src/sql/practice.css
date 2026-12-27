@@ -324,3 +324,51 @@ body:has(.practice) > header.header {
     padding-block: 5px;
   }
 }
+
+.practice .practice-help-link {
+  margin-inline-start: auto;
+  color: #245746;
+  font-weight: 600;
+}
+.practice #dot-ai-help {
+  scroll-margin-top: 4rem;
+  margin-block: 20px;
+  padding-block: 16px;
+  border-block: 1px solid #d1d1d1;
+}
+.practice-dialogue {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+.practice .practice-dialogue textarea {
+  resize: vertical;
+  font: 16px/1.55 system-ui, sans-serif;
+}
+.practice #dot-ai-response {
+  background: #f4faf6;
+  border-color: #8da99a;
+  font-family: monospace;
+}
+@media (max-width: 760px) {
+  .practice-dialogue {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .practice #dot-ai-question {
+    block-size: calc(3lh + 18px);
+  }
+  .practice #dot-ai-response {
+    block-size: calc(9lh + 18px);
+  }
+}
+@media (max-width: 400px) {
+  .practice-viewport > .bar:first-child {
+    gap: 6px;
+  }
+  .practice-viewport h1 {
+    font-size: 21px;
+  }
+  .practice .practice-help-link {
+    font-size: 14px;
+  }
+}

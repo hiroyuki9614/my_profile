@@ -39,7 +39,7 @@ try {
     0,
   );
   async function run(sql, expected, p = page, id = "run") {
-    await p.fill("textarea", sql);
+    await p.fill("#editor", sql);
     await p.click("#" + id);
     await ready(p);
     const result = await p.innerText(id === "plan" ? "#query-plan" : "#result");
@@ -110,6 +110,18 @@ try {
     result: null,
     executionPlan: null,
   };
+  assert.deepEqual(await readDotContext(), emptyDotContext);
+  const question = "#dot-ai-question";
+  const response = "#dot-ai-response";
+  const initialEditor = await page.inputValue("#editor");
+  await page.locator(".practice-help-link").click();
+  await page.fill(question, "集計のヒントは？");
+  await page.press(question, "Control+Enter");
+  await page.fill(response, "<em>SELECT 1</em>");
+  await page.press(response, "Control+Enter");
+  assert.equal(await page.inputValue(response), "<em>SELECT 1</em>");
+  assert.equal(await page.locator("#dot-ai-help em").count(), 0);
+  assert.equal(await page.inputValue("#editor"), initialEditor);
   assert.deepEqual(await readDotContext(), emptyDotContext);
   const catalog = page.locator(".practice-catalog");
   const preview = page.locator("#table-preview");
@@ -234,6 +246,15 @@ try {
   assert.deepEqual(afterRun.lastAction, { type: "result", sql: "SELECT 4242 AS answer" });
   assert.deepEqual(afterRun.result.rows, [[4242]]);
   assert.deepEqual(afterRun.executionPlan, afterPlan.executionPlan);
+  const beforeAdvice = await exportPreview();
+  await page.fill(question, "直近の値は？");
+  assert.equal(await page.inputValue(question), "直近の値は？");
+  const value = (await readDotContext()).result.rows[0][0];
+  await page.fill(response, `答えは ${value} です。\nSELECT 4242 AS answer`);
+  assert.equal(await page.inputValue(response), "答えは 4242 です。\nSELECT 4242 AS answer");
+  assert.deepEqual(await readDotContext(), afterRun);
+  assert.deepEqual(await exportPreview(), beforeAdvice);
+  assert.equal(await page.inputValue("#editor"), afterRun.result.sql);
   await run("SELECT * FROM missing_plan_table", /no such table/, page, "plan");
   const afterError = await readDotContext();
   assert.match(afterError.executionPlan.error, /no such table/);
@@ -305,7 +326,11 @@ try {
   const other = await isolated.newPage();
   await other.goto(link);
   await ready(other);
-  assert.equal(await other.inputValue("textarea"), sample);
+  assert.equal(await other.inputValue("#editor"), sample);
+  assert.equal(await other.inputValue(question), "");
+  assert.equal(await other.inputValue(response), "");
+  assert.ok(!decodeURIComponent(link).includes("直近の値"));
+  assert.ok(!decodeURIComponent(link).includes("答えは"));
   assert.match(await other.innerText("#result"), /準備完了/);
   await other.locator(".practice-catalog summary").first().click();
   await other.selectOption("#table-preview-select", "employees");
@@ -332,7 +357,10 @@ try {
     ),
   );
   await run("SELECT * FROM qa", /no such table/, other);
+  assert.equal(await page.inputValue(question), "直近の値は？");
   await page.click("#reset");
+  assert.equal(await page.inputValue(question), "");
+  assert.equal(await page.inputValue(response), "");
   await ready();
   assert.match(await page.innerText("#query-plan"), /「実行計画」を押す/);
   assert.deepEqual(await readDotContext(), emptyDotContext);
@@ -342,9 +370,9 @@ try {
   );
   const slow =
     "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n) SELECT sum(x) FROM n";
-  await page.fill("textarea", slow);
+  await page.fill("#editor", slow);
   await page.click("#run");
-  await page.fill("textarea", "SELECT 2");
+  await page.fill("#editor", "SELECT 2");
   await page.click("#stop");
   await ready();
   assert.match(await page.innerText("#result"), /停止/);
