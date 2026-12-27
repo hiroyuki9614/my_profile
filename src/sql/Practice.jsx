@@ -204,7 +204,7 @@ function Output({ id, title, output, status }) {
               ))}
             </ol>
           ) : !!output.columns?.length && (
-            <div className="tableWrap">
+            <div className="tableWrap" tabIndex={0} role="region" aria-label={title}>
               <table>
                 <thead>
                   <tr>
@@ -384,153 +384,158 @@ export default function Practice() {
   }
   return (
     <main className="practice">
-      <div className="bar">
-        <h1>SQL 練習室</h1>
-        <small>SQLite・架空データ</small>
-      </div>
-      <p>
-        テーマや件数の変更、再読み込み、停止、5秒の時間切れでDBと履歴を初期化します。
-      </p>
-      <div className="bar practice-settings">
-        <label>
-          テーマ{" "}
-          <select
-            id="theme"
-            value={theme}
-            onChange={(e) => {
-              const t = e.target.value;
-              setTheme(t);
-              setHint(0);
-              setSql(themes[t][4]);
-            }}
-          >
-            {Object.entries(themes).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v[0]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          主テーブル{" "}
-          <select
-            id="size"
-            value={size}
-            onChange={(e) => setSize(+e.target.value)}
-          >
-            {sizes.map((n) => (
-              <option key={n} value={n}>
-                {n / 10000}万件
-              </option>
-            ))}
-          </select>
-        </label>
-        <button id="reset" onClick={() => start(theme, size)}>
-          DBをリセット
-        </button>
-      </div>
-      <TableExplorer tables={tables} loading={state === "loading"} />
-      <div className="practice-workspace">
-        <section className="practice-editor">
-          <div className="bar">
-            <label htmlFor="editor">SQL（先頭の1文を実行）</label>
-            <button onClick={() => setSql(lesson[4])}>例に戻す</button>
-          </div>
-          {seed.shared && (
-            <p>
-              共有リンクから読み込みました。実行前にSQLを確認してください。
-            </p>
-          )}
-          <textarea
-            id="editor"
-            aria-label="SQL"
-            spellCheck={false}
-            autoComplete="off"
-            maxLength={8000}
-            value={sql}
-            onChange={(e) => setSql(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run();
-            }}
-          />
-          <div className="bar">
-            <button
-              id="run"
-              disabled={!ready || !sql.trim()}
-              onClick={() => run()}
+      <div className="practice-viewport">
+        <div className="bar">
+          <h1>SQL 練習室</h1>
+          <small>SQLite・架空データ</small>
+        </div>
+        <div className="bar practice-settings">
+          <label>
+            テーマ{" "}
+            <select
+              id="theme"
+              value={theme}
+              onChange={(e) => {
+                const t = e.target.value;
+                setTheme(t);
+                setHint(0);
+                setSql(themes[t][4]);
+              }}
             >
-              実行
-            </button>
-            <button
-              id="plan"
-              aria-controls="query-plan"
-              disabled={!ready || !sql.trim()}
-              onClick={() => run("plan")}
+              {Object.entries(themes).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v[0]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            主テーブル{" "}
+            <select
+              id="size"
+              value={size}
+              onChange={(e) => setSize(+e.target.value)}
             >
-              実行計画
-            </button>
-            <button id="stop" disabled={!running} onClick={stop}>
-              停止
-            </button>
-            <small>Ctrl / ⌘ + Enter</small>
-          </div>
-        </section>
-        <Output
-          id="query-plan"
-          title="実行計画"
-          output={outputs.plan}
-          status={
-            state === "plan"
-              ? "計画を取得中…"
-              : !outputs.plan
-                ? "「実行計画」を押すと表示します。"
-                : ""
-          }
-        />
-        <Output
-          id="result"
-          title="実行結果"
-          output={outputs.result}
-          status={
-            {
-              loading: "データ生成中…",
-              failed: "初期化失敗。DBをリセットしてください。",
-              result: "実行中…",
-            }[state] ?? (!outputs.result ? "準備完了。SQLを実行してください。" : "")
-          }
-        />
-        <aside className="practice-reference" aria-label="課題とスキーマ">
-          <section>
-            <p className="section-label">課題</p>
-            <h2>{lesson[1]}</h2>
+              {sizes.map((n) => (
+                <option key={n} value={n}>
+                  {n / 10000}万件
+                </option>
+              ))}
+            </select>
+          </label>
+          <button id="reset" onClick={() => start(theme, size)}>
+            DBをリセット
+          </button>
+        </div>
+        <TableExplorer tables={tables} loading={state === "loading"} />
+        <div className="practice-workspace">
+          <section className="practice-editor">
+            <div className="bar">
+              <label htmlFor="editor">SQL（先頭の1文を実行）</label>
+              <button onClick={() => setSql(lesson[4])}>例に戻す</button>
+            </div>
+            {seed.shared && (
+              <p>
+                共有リンクから読み込みました。実行前にSQLを確認してください。
+              </p>
+            )}
+            <textarea
+              id="editor"
+              aria-label="SQL"
+              spellCheck={false}
+              autoComplete="off"
+              maxLength={8000}
+              value={sql}
+              onChange={(e) => setSql(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run();
+              }}
+            />
+            <div className="bar practice-actions">
+              <button
+                id="run"
+                disabled={!ready || !sql.trim()}
+                onClick={() => run()}
+              >
+                実行
+              </button>
+              <button
+                id="plan"
+                aria-controls="query-plan"
+                disabled={!ready || !sql.trim()}
+                onClick={() => run("plan")}
+              >
+                実行計画
+              </button>
+              <button id="stop" disabled={!running} onClick={stop}>
+                停止
+              </button>
+              <small>Ctrl / ⌘ + Enter</small>
+            </div>
+          </section>
+          <section className="practice-task" aria-labelledby="practice-task-heading">
+            <div className="practice-task-intro">
+              <div>
+                <p className="section-label">課題</p>
+                <h2 id="practice-task-heading">{lesson[1]}</h2>
+              </div>
+              {hint < 2 && (
+                <button onClick={() => setHint(hint + 1)}>
+                  ヒント {hint + 1} / 2
+                </button>
+              )}
+            </div>
             {lesson.slice(2, 2 + hint).map((v) => (
               <p key={v}>{v}</p>
             ))}
-            {hint < 2 ? (
-              <button onClick={() => setHint(hint + 1)}>
-                ヒント {hint + 1} / 2
-              </button>
-            ) : (
-              <p>応用｜{lesson[5]}</p>
-            )}
+            {hint === 2 && <p>応用｜{lesson[5]}</p>}
           </section>
-          <section>
-            <h2>初期件数</h2>
-            <div id="counts">
-              {Object.entries(counts).map(([name, n]) => (
-                <div className="bar" key={name}>
-                  <code>{name}</code>
-                  {n.toLocaleString("ja-JP")}
-                </div>
-              ))}
-            </div>
-            <details open>
-              <summary>スキーマ（先頭20件）</summary>
-              {schema.map((s, i) => (
-                <pre key={i}>{s}</pre>
-              ))}
-            </details>
-          </section>
+          <Output
+            id="result"
+            title="実行結果"
+            output={outputs.result}
+            status={
+              {
+                loading: "データ生成中…",
+                failed: "初期化失敗。DBをリセットしてください。",
+                result: "実行中…",
+              }[state] ?? (!outputs.result ? "準備完了。SQLを実行してください。" : "")
+            }
+          />
+          <Output
+            id="query-plan"
+            title="実行計画"
+            output={outputs.plan}
+            status={
+              state === "plan"
+                ? "計画を取得中…"
+                : !outputs.plan
+                  ? "「実行計画」を押すと表示します。"
+                  : ""
+            }
+          />
+        </div>
+      </div>
+      <p className="practice-reset-note">
+        テーマや件数の変更、再読み込み、停止、5秒の時間切れでDBと履歴を初期化します。
+      </p>
+      <div className="practice-secondary">
+        <aside className="practice-reference" aria-labelledby="practice-counts-heading">
+          <h2 id="practice-counts-heading">初期件数</h2>
+          <div id="counts">
+            {Object.entries(counts).map(([name, n]) => (
+              <div className="bar" key={name}>
+                <code>{name}</code>
+                {n.toLocaleString("ja-JP")}
+              </div>
+            ))}
+          </div>
+          <details open>
+            <summary>スキーマ（先頭20件）</summary>
+            {schema.map((s, i) => (
+              <pre key={i}>{s}</pre>
+            ))}
+          </details>
         </aside>
         <section className="practice-share">
           <h2>DotやAIに相談する</h2>

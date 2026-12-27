@@ -5,7 +5,7 @@ body:has(.practice) > header.header {
 .practice {
   width: min(92%, 1184px);
   margin-inline: auto;
-  padding-block: 32px 64px;
+  padding-bottom: 48px;
   color: #242424;
   font: 15px/1.6 system-ui, sans-serif;
   overflow-wrap: anywhere;
@@ -33,20 +33,38 @@ body:has(.practice) > header.header {
   flex-wrap: wrap;
   gap: 8px 12px;
 }
-.practice-settings {
-  margin-block: 16px 24px;
+.practice-viewport {
+  block-size: calc(100vh - 3rem);
+  block-size: calc(100dvh - 3rem);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-block: 16px 12px;
+}
+.practice .practice-reset-note {
+  margin: 12px 0 0;
+  color: #555;
+  font-size: 14px;
 }
 .practice-workspace {
+  flex: 1;
+  min-block-size: 0;
   display: grid;
   grid-template:
-    "editor plan" auto
-    "result reference" auto
-    "share reference" auto / minmax(0, 2fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 24px;
+    "editor task" minmax(0, 1.12fr)
+    "result plan" minmax(0, 1fr) / minmax(0, 2fr) minmax(0, 1fr);
+  gap: 14px 24px;
 }
 .practice-editor {
   grid-area: editor;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: auto;
+}
+.practice-task {
+  grid-area: task;
+  overflow: auto;
 }
 .practice #query-plan {
   grid-area: plan;
@@ -54,19 +72,36 @@ body:has(.practice) > header.header {
 .practice #result {
   grid-area: result;
 }
+.practice :is(#result, #query-plan) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: auto;
+}
+.practice :is(#result, #query-plan) :is(h2, p) {
+  margin: 0 0 4px;
+}
+.practice :is(#result, #query-plan) :is(.tableWrap, .plan-steps) {
+  min-block-size: 0;
+  max-block-size: none;
+  margin-block: 0;
+  overflow: auto;
+}
+.practice-secondary {
+  display: grid;
+  grid-template: "share reference" / minmax(0, 2fr) minmax(0, 1fr);
+  gap: 24px;
+  padding-top: 12px;
+}
 .practice-reference {
   grid-area: reference;
 }
 .practice-share {
   grid-area: share;
 }
-.practice :is(#query-plan, #result, .practice-reference, .practice-share),
-.practice-reference section + section {
+.practice :is(#query-plan, #result, .practice-task, .practice-reference, .practice-share) {
   border-top: 1px solid #d1d1d1;
-  padding-top: 12px;
-}
-.practice-reference section + section {
-  margin-top: 20px;
+  padding-top: 8px;
 }
 .practice-reference #counts .bar {
   justify-content: space-between;
@@ -104,8 +139,9 @@ body:has(.practice) > header.header {
 .practice textarea {
   display: block;
   width: 100%;
-  min-height: 195px;
-  resize: vertical;
+  flex: 1;
+  min-block-size: 44px;
+  resize: none;
   padding: 12px;
   margin-block: 10px;
   border: 1px solid #bdbdbd;
@@ -123,15 +159,20 @@ body:has(.practice) > header.header {
   cursor: pointer;
 }
 .practice .practice-catalog {
-  margin-block: 0 24px;
+  flex: 0 1 auto;
+  min-block-size: 44px;
+  max-block-size: 27vh;
+  max-block-size: 27dvh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
 }
 .practice-catalog summary {
   width: fit-content;
 }
 .practice-catalog > summary {
-  min-height: 44px;
-  margin-bottom: 8px;
-  padding-block: 10px;
+  min-height: 43px;
+  padding-block: 9px;
 }
 .practice-catalog caption {
   padding: 0 0 6px;
@@ -145,7 +186,7 @@ body:has(.practice) > header.header {
   color: #555;
   font: 500 14px/1.5 system-ui, sans-serif;
 }
-.practice-catalog .tableWrap:focus-visible {
+.practice .tableWrap:focus-visible {
   outline: 2px solid #245746;
   outline-offset: 2px;
 }
@@ -217,10 +258,69 @@ body:has(.practice) > header.header {
   text-decoration: underline;
 }
 @media (max-width: 760px) {
+  .practice-viewport {
+    padding-block: 8px;
+    gap: 6px;
+  }
   .practice-workspace {
+    grid-template:
+      "editor" minmax(0, 1.22fr)
+      "task" minmax(0, 0.65fr)
+      "result" minmax(0, 1.35fr)
+      "plan" minmax(0, 0.65fr) / minmax(0, 1fr);
+    gap: 8px;
+  }
+  .practice-secondary {
     display: flex;
     flex-direction: column;
-    align-items: stretch;
     gap: 18px;
+  }
+  .practice-viewport > .bar:first-child small {
+    font-size: 12px;
+  }
+  .practice .practice-settings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-self: start;
+    gap: 5px 8px;
+  }
+  .practice-settings label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 14px;
+  }
+  .practice-settings label:first-child {
+    grid-column: 1 / -1;
+  }
+  .practice-settings :is(select, button) {
+    padding-inline: 8px;
+  }
+  .practice-actions small {
+    display: none;
+  }
+  .practice textarea {
+    margin-block: 6px;
+    padding: 8px;
+  }
+  .practice-task-intro {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .practice-task-intro button {
+    flex: none;
+    padding-inline: 8px;
+  }
+  .practice-task .section-label {
+    margin: 0;
+  }
+  .practice-task h2 {
+    margin-bottom: 0;
+    font-size: 15px;
+  }
+  .practice #result :is(td, th) {
+    padding-block: 5px;
   }
 }
