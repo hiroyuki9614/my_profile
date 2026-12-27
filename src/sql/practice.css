@@ -1,28 +1,28 @@
+body:has(.practice),
+body:has(.practice) > header.header {
+  background: #f6f6f6;
+}
 .practice {
-  max-width: 1160px;
-  margin: auto;
-  padding: 32px 4% 64px;
-  color: #183342;
-  font:
-    15px/1.65 system-ui,
-    sans-serif;
+  width: min(92%, 1184px);
+  margin-inline: auto;
+  padding-block: 32px 64px;
+  color: #242424;
+  font: 15px/1.6 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 .practice :is(h1, h2, label, summary) {
   font-weight: 700;
 }
 .practice h1 {
-  font-size: clamp(26px, 4vw, 38px);
-  letter-spacing: 0.04em;
+  font-size: clamp(26px, 4vw, 36px);
 }
 .practice h2 {
   font-size: 17px;
-  margin: 4px 0;
+  margin: 0 0 8px;
 }
-.practice small {
-  color: #356661;
-  font-weight: 600;
-  font-size: 13px;
+.practice :is(small, .section-label, .output-summary) {
+  color: #555;
+  font-size: 14px;
 }
 .practice p {
   margin: 8px 0 14px;
@@ -30,58 +30,93 @@
 .practice .bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 12px;
 }
-.practice .gridSql {
+.practice-settings {
+  margin-block: 16px 24px;
+}
+.practice-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 18px;
+  grid-template:
+    "editor plan" auto
+    "result reference" auto
+    "share reference" auto / minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
 }
-.practice section {
-  padding: 18px;
-  margin-top: 16px;
-  background: white;
-  border: 1px solid #dce5e7;
-  border-radius: 14px;
+.practice-editor {
+  grid-area: editor;
+}
+.practice #query-plan {
+  grid-area: plan;
+}
+.practice #result {
+  grid-area: result;
+}
+.practice-reference {
+  grid-area: reference;
+}
+.practice-share {
+  grid-area: share;
+}
+.practice :is(#query-plan, #result, .practice-reference, .practice-share),
+.practice-reference section + section {
+  border-top: 1px solid #d1d1d1;
+  padding-top: 12px;
+}
+.practice-reference section + section {
+  margin-top: 20px;
+}
+.practice-reference #counts .bar {
+  justify-content: space-between;
 }
 .practice :is(select, button) {
-  background: #f2f8f7;
-  border: 1px solid #bed5d3;
-  border-radius: 8px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 8px 12px;
-  cursor: pointer;
-  min-height: 42px;
+  border: 1px solid #bdbdbd;
+  border-radius: 3px;
+  background: #fff;
   font-weight: 600;
+  cursor: pointer;
 }
-.practice button:hover {
-  background: #d6ebe8;
+.practice button:enabled:hover {
+  background: #ededed;
 }
 .practice #run {
-  background: #066c61;
-  color: white;
-  padding-inline: 26px;
+  padding-inline: 20px;
+  border-color: #245746;
+  background: #245746;
+  color: #fff;
+}
+.practice #run:enabled:hover {
+  background: #194334;
 }
 .practice button:disabled {
-  opacity: 0.5;
+  opacity: 0.55;
   cursor: default;
+}
+.practice :is(button, select, textarea, summary, a):focus-visible {
+  outline: 2px solid #245746;
+  outline-offset: 2px;
 }
 .practice textarea {
   display: block;
   width: 100%;
-  height: 155px;
+  min-height: 195px;
   resize: vertical;
-  background: #112a38;
-  color: #e1faf4;
-  font: 16px/1.6 monospace;
-  padding: 16px;
-  margin: 12px 0;
-  border-radius: 8px;
+  padding: 12px;
+  margin-block: 10px;
+  border: 1px solid #bdbdbd;
+  border-radius: 3px;
+  background: #fff;
+  color: #242424;
+  font: 15px/1.55 monospace;
 }
 .practice details {
-  margin: 12px 0;
-  border-top: 1px solid #e4ebed;
+  margin-block: 12px;
+  border-top: 1px solid #d1d1d1;
   padding-top: 10px;
 }
 .practice summary {
@@ -89,12 +124,24 @@
 }
 .practice pre {
   white-space: pre-wrap;
-  font-size: 13px;
-  margin: 10px 0;
+  font-size: 14px;
+  margin-block: 10px;
   padding: 8px;
-  background: #f3f7f9;
+  background: #ededed;
   max-height: 250px;
   overflow: auto;
+}
+.practice .plan-steps {
+  max-height: 260px;
+  overflow: auto;
+  padding-inline-start: 2em;
+  list-style: decimal;
+}
+.practice .plan-steps li {
+  padding-block: 8px;
+}
+.practice .plan-steps li + li {
+  border-top: 1px solid #d1d1d1;
 }
 .practice .tableWrap {
   overflow: auto;
@@ -109,32 +156,24 @@
 }
 .practice :is(td, th) {
   padding: 9px;
-  border-bottom: 1px solid #e2ebee;
+  border-bottom: 1px solid #d1d1d1;
 }
 .practice th {
-  background: #e8f4f2;
   position: sticky;
   top: 0;
+  background: #ededed;
 }
 .practice [role="alert"] {
-  color: #ac3028;
+  color: #96291e;
 }
 .practice a {
   text-decoration: underline;
 }
 @media (max-width: 760px) {
-  .practice .gridSql {
+  .practice-workspace {
     display: flex;
     flex-direction: column;
-    gap: 0;
-  }
-  .practice section {
-    padding: 12px;
-  }
-  .practice .bar {
-    justify-content: flex-start;
-  }
-  .practice #counts .bar {
-    justify-content: space-between;
+    align-items: stretch;
+    gap: 18px;
   }
 }
