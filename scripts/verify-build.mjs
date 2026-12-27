@@ -61,6 +61,30 @@ assert(getMeta(postWithoutImage, 'og:image')?.includes('/_astro/ogp_image.'), 'd
 assert(!statSync(new URL('../dist/posts/post_260517/index.html', import.meta.url), { throwIfNoEntry: false }), 'unpublished post was generated');
 assert(!statSync(new URL('../dist/posts/post_260602＿＿＿＿＿/index.html', import.meta.url), { throwIfNoEntry: false }), 'unpublished post was generated');
 
+const navigationPaths = ['/portfolio/', '/', '/sql-practice/'];
+for (const [file, currentPath] of [
+	['index.html', '/'],
+	['portfolio/index.html', '/portfolio/'],
+	['sql-practice/index.html', '/sql-practice/'],
+	['posts/index.html', undefined],
+]) {
+	const navigation = read(file).match(/<nav\b[^>]*class="header-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+	assert(navigation, `${file} is missing the site navigation`);
+
+	const links = Array.from(navigation.matchAll(/<a\b[^>]*>/g), ([link]) => ({
+		path: link.match(/\bhref="([^"]+)"/)?.[1],
+		current: link.includes('aria-current="page"'),
+	}));
+	assert(
+		links.length === navigationPaths.length && links.every(({ path }, index) => path === navigationPaths[index]),
+		`${file} must show Portfolio, Profile, then SQL Practice`,
+	);
+	assert(
+		links.every(({ path, current }) => current === (path === currentPath)),
+		`${file} has an incorrect current navigation link`,
+	);
+}
+
 const sitemap = readdirSync(new URL('../dist/', import.meta.url))
 	.filter((file) => file.startsWith('sitemap-') && file.endsWith('.xml'))
 	.map((file) => read(file))
@@ -68,4 +92,4 @@ const sitemap = readdirSync(new URL('../dist/', import.meta.url))
 assert(!sitemap.includes('/posts/post_260517/'), 'unpublished post was added to sitemap');
 assert(!/\/posts\/post_260602(?:%EF%BC%BF)+\//.test(sitemap), 'unpublished post was added to sitemap');
 
-console.log(`Verified ${htmlFiles.length} HTML files, canonical/OGP metadata, and published-only post generation.`);
+console.log(`Verified ${htmlFiles.length} HTML files, canonical/OGP metadata, site navigation, and published-only post generation.`);
