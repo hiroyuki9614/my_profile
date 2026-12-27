@@ -1,0 +1,53 @@
+name: Verify the SQL practice plan layout
+on:
+  push:
+    branches: [verify/sql-plan-layout-20261227]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build and select Chromium
+        run: |
+          npm ci
+          npm run verify:build
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install chromium
+          fi
+      - name: Run the SQL practice regression suite
+        env:
+          SQL_ROUND: '1'
+        run: |
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/sql-plan-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:4321/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          node tests/sql-practice.mjs
+      - name: Audit the rendered exercise with Impeccable
+        if: ${{ !cancelled() }}
+        run: |
+          npm run preview -- --host 127.0.0.1 > "$RUNNER_TEMP/sql-plan-audit-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:4321/sql-practice/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          npm view impeccable@4.8.0 repository.url | grep -F 'pbakaus/impeccable'
+          npx --yes impeccable@4.8.0 detect --json http://127.0.0.1:4321/sql-practice/
