@@ -48,6 +48,21 @@ function initial() {
   };
 }
 
+function browserOutput(output, maxRows) {
+  if (!output) return null;
+  const { sql, columns, rows, more, wide, ms, changes, error } = output;
+  return {
+    sql,
+    columns,
+    rows: rows?.slice(0, maxRows),
+    truncated: rows ? more || rows.length > maxRows : undefined,
+    wide,
+    ms,
+    changes,
+    error,
+  };
+}
+
 function Output({ id, title, output, status }) {
   const detailColumn =
     id === "query-plan" ? output?.columns?.indexOf("detail") ?? -1 : -1;
@@ -221,6 +236,16 @@ export default function Practice() {
       null,
       2,
     );
+  const dotContext = {
+    version: 1,
+    status: running ? "running" : state,
+    lastAction: latest
+      ? { type: outputs.plan === latest ? "plan" : "result", sql: latest.sql }
+      : null,
+    result: browserOutput(outputs.result, 5),
+    executionPlan: browserOutput(outputs.plan, 100),
+  };
+
   async function copy(value) {
     try {
       await navigator.clipboard.writeText(value);
@@ -388,9 +413,25 @@ export default function Practice() {
           </section>
         </aside>
         <section className="practice-share">
-          <h2>Dot・AI に相談</h2>
+          <h2>DotやAIに相談する</h2>
           <p>
-            自動送信なし。大きな整数（安全な整数の範囲外）と無限大はJSONで文字列になります。直近の実行内容（結果は最大5行）を確認し、機密情報を含めずに貼り付けてください。リンクには入力中のSQLと設定だけが入り、ブラウザ履歴や同期先に残る場合があります。
+            AIが操作できるブラウザでこの練習室を開きます。SQLを実行したら、通話中のAIに「実行したよ。練習室の結果を見て」と伝えてください。
+          </p>
+          <p>
+            実行計画について聞きたいときは、「実行計画」を押してから「実行計画も見て」と伝えてください。
+          </p>
+          <details>
+            <summary>AIが読み取る要素</summary>
+            <ul>
+              <li><code>#dot-sql-context</code>　直近のSQL・結果・実行計画</li>
+              <li><code>#editor</code>　SQL入力欄</li>
+              <li><code>#result</code>　実行結果</li>
+              <li><code>#query-plan</code>　実行計画</li>
+            </ul>
+            <pre id="dot-sql-context">{JSON.stringify(dotContext, null, 2)}</pre>
+          </details>
+          <p>
+            AIがタブを開けないときは、「共有するJSONを確認」で中身を見てから、「JSONコピー」でコピーしてチャットに貼り付けてください。直近の結果や実行計画が先頭5行まで入ります。
           </p>
           {json && (
             <details>
@@ -421,6 +462,15 @@ export default function Practice() {
             </button>
           </div>
           <p role="status">{note}</p>
+          <details>
+            <summary>JSONとSQLリンクについて</summary>
+            <p>
+              一部の大きな整数は、値が丸まらないように文字列で入ります。無限大も文字列になります。
+            </p>
+            <p>
+              SQLリンクで開き直せるのは、入力中のSQLとデータの設定です。リンクはブラウザの履歴や同期先に残ることがあります。
+            </p>
+          </details>
           <details>
             <summary>実行履歴（最大10件）</summary>
             {log.map((l, i) => (
